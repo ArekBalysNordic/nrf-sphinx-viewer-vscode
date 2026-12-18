@@ -15,6 +15,20 @@ const pkg = require('../package.json');
 
 const extensionRoot = path.resolve(__dirname, '..');
 
+const tmpDirs = [];
+
+function tmpDir() {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ncsdocs-ext-'));
+    tmpDirs.push(dir);
+    return dir;
+}
+
+test.after(() => {
+    for (const dir of tmpDirs) {
+        fs.rmSync(dir, { recursive: true, force: true });
+    }
+});
+
 function makeVscode(workspaceRoot) {
     const registered = new Map();
     const settings = new Map();
@@ -123,7 +137,7 @@ function makeVscode(workspaceRoot) {
     for (const [key, spec] of Object.entries(pkg.contributes.configuration.properties)) {
         defaults[key.replace('ncsMatterDocs.', '')] = spec.default;
     }
-    return { vscode, registered, created };
+    return { vscode, registered, created, settings };
 }
 
 function load(vscode) {
@@ -144,7 +158,7 @@ function load(vscode) {
 }
 
 test('every contributed command is registered and activation wires up the project', async () => {
-    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ncsdocs-ext-'));
+    const root = tmpDir();
     fs.mkdirSync(path.join(root, 'docs'));
     fs.writeFileSync(path.join(root, 'docs', 'conf.py'), '');
     const { vscode, registered, created } = makeVscode(root);
@@ -181,7 +195,7 @@ test('every contributed command is registered and activation wires up the projec
 });
 
 test('without docs/conf.py the commands warn instead of failing', async () => {
-    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ncsdocs-ext-'));
+    const root = tmpDir();
     const { vscode, registered, created } = makeVscode(root);
     const warnings = [];
     vscode.window.showWarningMessage = async (m) => warnings.push(m);
@@ -190,4 +204,43 @@ test('without docs/conf.py the commands warn instead of failing', async () => {
     assert.equal(created.contexts.get('ncsMatterDocs.hasProject'), false);
     await registered.get('ncsMatterDocs.rebuildChanges')();
     assert.equal(warnings.length, 1);
+});
+
+test('every failed manual rebuild shows an error that names the missing module and the command', async () => {
+    const root = tmpDir();
+    fs.mkdirSync(path.join(root, 'docs'));
+    fs.writeFileSync(path.join(root, 'docs', 'conf.py'), '');
+    const fake = path.join(root, 'fake-sphinx-build');
+    fs.writeFileSync(fake, "#!/bin/sh\necho \"ModuleNotFoundError: No module named 'sphinx_ncs_theme'\" >&2\nexit 2\n", { mode: 0o755 });
+
+    const { vscode, registered, settings } = makeVscode(root);
+    settings.set('sphinxBuildPath', fake);
+    const errors = [];
+    vscode.window.showErrorMessage = async (message, ...actions) => {
+        errors.push({ message, actions });
+        return undefined;
+    };
+    const extension = load(vscode);
+    const context = { subscriptions: [], extensionPath: __dirname };
+    extension.activate(context);
+
+    const waitForErrors = async (count) => {
+        for (let i = 0; i < 100 && errors.length < count; i++) {
+            await new Promise((r) => setTimeout(r, 20));
+        }
+        assert.equal(errors.length, count);
+    };
+    await registered.get('ncsMatterDocs.rebuildChanges')();
+    await waitForErrors(1);
+    await registered.get('ncsMatterDocs.rebuildChanges')();
+    await waitForErrors(2);
+
+    for (const { message, actions } of errors) {
+        assert.match(message, /"sphinx_ncs_theme" is missing/);
+        assert.match(message, /fake-sphinx-build \(setting ncsMatterDocs\.sphinxBuildPath\)/);
+        assert.deepEqual(actions, ['Set Up Environment', 'Open Settings', 'Show Output']);
+    }
+    for (const d of context.subscriptions) {
+        d.dispose?.();
+    }
 });

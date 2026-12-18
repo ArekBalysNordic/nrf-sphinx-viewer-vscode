@@ -129,6 +129,7 @@ class DocsExtension {
             pythonPath: s.pythonPath,
             docsDir: s.docsDir,
             repoRoot: s.repoRoot,
+            defaultInterpreter: vscode.workspace.getConfiguration('python').get('defaultInterpreterPath', ''),
         });
     }
 
@@ -207,41 +208,37 @@ class DocsExtension {
             this.revealChangedPage(result);
         } else {
             this.output.appendLine(`--- Build failed after ${seconds}s ---`);
-            this.notifyFailure(result);
+            if (result.manual || !this.failureNotified) {
+                this.notifyFailure(result);
+            }
         }
     }
 
     notifyFailure(result) {
-        if (this.failureNotified) {
-            return;
-        }
         this.failureNotified = true;
+        const used = result.sphinx ? `${result.sphinx.command} (${result.sphinx.source})` : 'unknown command';
         const tail = this.outputTail.join('\n');
-        const missing = result.error?.code === 'ENOENT' || /No module named '?sphinx/.test(tail);
-        if (missing) {
-            const what = result.error?.path ?? 'Sphinx';
-            vscode.window
-                .showErrorMessage(
-                    `Cannot run ${what}. Install the documentation requirements, or point the extension to your Python environment.`,
-                    'Set Up Environment',
-                    'Open Settings',
-                )
-                .then((choice) => {
-                    if (choice === 'Set Up Environment') {
-                        vscode.commands.executeCommand('ncsMatterDocs.setupEnvironment');
-                    } else if (choice === 'Open Settings') {
-                        vscode.commands.executeCommand('ncsMatterDocs.openSettings');
-                    }
-                });
-            return;
+        const missingModule = result.missingModule ?? (/No module named '?(sphinx\w*)/.exec(tail)?.[1] ?? null);
+        let message;
+        if (result.error?.code === 'ENOENT') {
+            message = `Cannot start ${result.error.path ?? 'the build command'}. Install the documentation requirements or set ncsMatterDocs.sphinxBuildPath / pythonPath.`;
+        } else if (missingModule) {
+            message = `Python module "${missingModule}" is missing in the environment used for the build: ${used}.`;
+        } else {
+            message = `Documentation build failed (${result.tool}, exit code ${result.code}). Command: ${used}.`;
         }
-        vscode.window
-            .showErrorMessage(`Documentation build failed (${result.tool}, exit code ${result.code}).`, 'Show Output')
-            .then((choice) => {
-                if (choice) {
-                    this.output.show(true);
-                }
-            });
+        const actions = missingModule || result.error?.code === 'ENOENT'
+            ? ['Set Up Environment', 'Open Settings', 'Show Output']
+            : ['Show Output'];
+        vscode.window.showErrorMessage(message, ...actions).then((choice) => {
+            if (choice === 'Set Up Environment') {
+                vscode.commands.executeCommand('ncsMatterDocs.setupEnvironment');
+            } else if (choice === 'Open Settings') {
+                vscode.commands.executeCommand('ncsMatterDocs.openSettings');
+            } else if (choice === 'Show Output') {
+                this.output.show(true);
+            }
+        });
     }
 
     // ---- preview -------------------------------------------------------
@@ -301,16 +298,16 @@ class DocsExtension {
         await this.panel.show(this.server.origin, start);
         this.refreshUi();
         if (!fs.existsSync(path.join(this.settings.outDir, 'index.html')) && this.controller.state !== 'building') {
-            this.controller.build('full');
+            this.controller.build('full', { manual: true });
         }
     }
 
     onPanelMessage(msg) {
         switch (msg.cmd) {
             case 'rebuild':
-                return this.controller.build('incremental');
+                return this.controller.build('incremental', { manual: true });
             case 'full':
-                return this.controller.build('full');
+                return this.controller.build('full', { manual: true });
             case 'cancel':
                 return this.controller.cancel();
             case 'setAuto':
@@ -398,8 +395,9 @@ class DocsExtension {
         if (!this.settings) {
             return;
         }
+        const venv = path.join(this.settings.docsDir, '.venv');
         const choice = await vscode.window.showInformationMessage(
-            `Create a virtual environment in ${path.join(this.settings.docsDir, '.venv')} and install requirements-doc.txt?`,
+            `Create a virtual environment in ${venv} and install requirements-doc.txt (needs network access)?`,
             { modal: true },
             'Create',
         );
@@ -407,10 +405,35 @@ class DocsExtension {
             return;
         }
         const win = process.platform === 'win32';
-        const terminal = vscode.window.createTerminal({ name: 'NCS Matter Docs setup', cwd: this.settings.docsDir });
-        terminal.show();
-        const pip = win ? '.venv\\Scripts\\python -m pip' : '.venv/bin/python -m pip';
-        terminal.sendText(`${win ? 'python' : 'python3'} -m venv .venv && ${pip} install -r requirements-doc.txt`);
+        const python = win ? 'python' : 'python3';
+        const venvPython = win ? '.venv\\Scripts\\python' : '.venv/bin/python';
+        const task = new vscode.Task(
+            { type: 'shell' },
+            vscode.TaskScope.Workspace,
+            'Set up documentation environment',
+            'NCS Matter Docs',
+            new vscode.ShellExecution(
+                `${python} -m venv .venv && ${venvPython} -m pip install -r requirements-doc.txt`,
+                { cwd: this.settings.docsDir },
+            ),
+        );
+        const execution = await vscode.tasks.executeTask(task);
+        const listener = vscode.tasks.onDidEndTaskProcess((e) => {
+            if (e.execution !== execution) {
+                return;
+            }
+            listener.dispose();
+            if (e.exitCode === 0) {
+                vscode.window.showInformationMessage('Documentation environment is ready. Building the documentation.');
+                this.failureNotified = false;
+                this.controller.build('full', { manual: true });
+            } else {
+                vscode.window.showErrorMessage(
+                    `Setting up the documentation environment failed (exit code ${e.exitCode}). See the task terminal.`,
+                );
+            }
+        });
+        this.context.subscriptions.push(listener);
     }
 
     registerCommands() {
@@ -424,8 +447,8 @@ class DocsExtension {
             return fn();
         };
         cmd('openPreview', () => this.openPreview());
-        cmd('rebuildChanges', needsProject(() => this.controller.build('incremental')));
-        cmd('rebuildAll', needsProject(() => this.controller.build('full')));
+        cmd('rebuildChanges', needsProject(() => this.controller.build('incremental', { manual: true })));
+        cmd('rebuildAll', needsProject(() => this.controller.build('full', { manual: true })));
         cmd('toggleAutoRebuild', needsProject(() => this.setAutoRebuild(!this.settings.autoRebuild)));
         cmd('enableAutoRebuild', () => this.setAutoRebuild(true));
         cmd('disableAutoRebuild', () => this.setAutoRebuild(false));
