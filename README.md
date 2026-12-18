@@ -121,6 +121,10 @@ successful build. Build output goes to the `NCS Matter Docs` output channel.
   (`ncsMatterDocs.openSourceOnNavigate`). Pages that the extension showed by
   itself, anchors and reloads do not open files.
 
+Links to other sites, for example `:kconfig:option:` links to
+docs.nordicsemi.com, cannot be shown inside the preview frame. They open in
+your default browser instead (only `http`, `https` and `mailto` links).
+
 The preview is served from `127.0.0.1` only.
 
 ### Python environment lookup
