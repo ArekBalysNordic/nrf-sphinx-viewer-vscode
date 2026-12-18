@@ -7,10 +7,12 @@ class StatusBar {
     /**
      * @param {import('./core/controller').BuildController} controller
      * @param {() => string} getProjectName
+     * @param {() => string|null} getEnvironmentBusy name of the project whose Python environment is being installed
      */
-    constructor(controller, getProjectName) {
+    constructor(controller, getProjectName, getEnvironmentBusy) {
         this.controller = controller;
         this.getProjectName = getProjectName;
+        this.getEnvironmentBusy = getEnvironmentBusy;
         const L = vscode.StatusBarAlignment.Left;
         this.state = vscode.window.createStatusBarItem(L, 40);
         this.state.command = 'ncsMatterDocs.showMenu';
@@ -45,7 +47,10 @@ class StatusBar {
         this.state.backgroundColor = undefined;
         this.rebuild.backgroundColor = undefined;
 
-        if (c.state === 'building') {
+        if (this.getEnvironmentBusy()) {
+            this.state.text = `$(sync~spin) ${this.getProjectName()}: installing environment`;
+            this.state.tooltip = 'Installing the Python environment for the documentation build';
+        } else if (c.state === 'building') {
             const p = c.progress ? ` ${c.progress.percent}%` : '';
             this.state.text = `$(sync~spin) ${this.getProjectName()}: building${p}`;
             this.state.tooltip = c.progress ? `${c.progress.phase}: ${c.progress.detail}` : 'Sphinx is running';

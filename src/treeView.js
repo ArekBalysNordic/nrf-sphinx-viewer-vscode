@@ -9,11 +9,13 @@ class DocsTree {
      * @param {import('./core/controller').BuildController} controller
      * @param {() => string|null} getPreviewUrl
      * @param {() => string} getProjectName
+     * @param {() => {label: string, tooltip: string}} getEnvironment
      */
-    constructor(controller, getPreviewUrl, getProjectName) {
+    constructor(controller, getPreviewUrl, getProjectName, getEnvironment) {
         this.controller = controller;
         this.getPreviewUrl = getPreviewUrl;
         this.getProjectName = getProjectName;
+        this.getEnvironment = getEnvironment;
         this._emitter = new vscode.EventEmitter();
         this.onDidChangeTreeData = this._emitter.event;
     }
@@ -56,6 +58,13 @@ class DocsTree {
         project.tooltip = 'Click to switch to the documentation of another add-on';
         project.command = { command: 'ncsMatterDocs.selectProject', title: 'Select Project' };
         items.push(project);
+        const environment = this.getEnvironment();
+        const env = new vscode.TreeItem('Python environment');
+        env.description = environment.label;
+        env.tooltip = environment.tooltip;
+        env.iconPath = new vscode.ThemeIcon('package');
+        env.command = { command: 'ncsMatterDocs.showOutput', title: 'Show Output' };
+        items.push(env);
         const state = new vscode.TreeItem(
             c.state === 'building' ? 'Building' : c.state === 'failed' ? 'Build failed' : 'Idle',
         );

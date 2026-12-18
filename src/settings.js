@@ -46,6 +46,8 @@ function readSettings(project) {
         jobs: String(c.get('jobs', 'auto') ?? ''),
         extraArgs: c.get('extraArgs', []),
         env: c.get('env', {}),
+        autoSetupEnvironment: c.get('autoSetupEnvironment', true),
+        basePython: c.get('basePython', ''),
         previewPort: c.get('previewPort', 0),
         previewFollowsEditor: c.get('previewFollowsEditor', true),
         showChangedPage: c.get('showChangedPage', true),

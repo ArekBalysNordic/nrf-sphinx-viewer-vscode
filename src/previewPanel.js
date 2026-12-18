@@ -116,6 +116,7 @@ class PreviewPanel {
 <body>
   <div id="bar">
     <button id="project" title="Switch to the documentation of another add-on">Project</button>
+    <button id="reloadEnv" title="Recreate the Python environment of this project">Reload environment</button>
     <button id="rebuild" class="primary" title="Rebuild the changed files">Rebuild changes</button>
     <button id="full" title="Clean build: re-read and re-write all pages">Full rebuild</button>
     <button id="cancel" title="Stop the running build" hidden>Cancel</button>
@@ -130,6 +131,7 @@ class PreviewPanel {
   const $ = (id) => document.getElementById(id);
   const send = (cmd) => vscode.postMessage({ cmd });
   $('project').onclick = () => send('selectProject');
+  $('reloadEnv').onclick = () => send('reloadEnvironment');
   $('rebuild').onclick = () => send('rebuild');
   $('full').onclick = () => send('full');
   $('cancel').onclick = () => send('cancel');
@@ -144,6 +146,7 @@ class PreviewPanel {
       $('frame').src = d.url;
     } else if (d.type === 'state') {
       const building = d.state === 'building';
+      $('reloadEnv').disabled = d.envBusy;
       $('rebuild').disabled = building;
       $('full').disabled = building;
       $('cancel').hidden = !building;

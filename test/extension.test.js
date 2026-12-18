@@ -82,6 +82,7 @@ function makeVscode(workspaceRoot) {
             asExternalUri: async (u) => u,
             openExternal: async (uri) => { created.external.push(uri.toString()); return true; },
         },
+        ProgressLocation: { Notification: 15 },
         SemanticTokensLegend: class { constructor(types, modifiers) { Object.assign(this, { types, modifiers }); } },
         SemanticTokensBuilder: class {
             constructor() { this.tokens = []; }
@@ -124,6 +125,7 @@ function makeVscode(workspaceRoot) {
             showTextDocument: async (uri, options) => { created.shown.push({ file: uri.fsPath, options }); },
             showQuickPick: async () => undefined,
             showOpenDialog: async () => undefined,
+            withProgress: async (_options, task) => task({ report() {} }, { onCancellationRequested: () => disposable }),
             showWarningMessage: async () => undefined,
             showErrorMessage: async () => undefined,
             showInformationMessage: async () => undefined,
@@ -155,6 +157,7 @@ function makeContext() {
     return {
         subscriptions: [],
         extensionPath: __dirname,
+        globalStorageUri: { fsPath: tmpDir() },
         workspaceState: {
             get: (key, dflt) => (state.has(key) ? state.get(key) : dflt),
             update: async (key, value) => { state.set(key, value); },
@@ -203,7 +206,7 @@ test('every contributed command is registered and activation wires up the projec
 
     const tree = created.treeProviders.get('ncsMatterDocs.view');
     const items = tree.getChildren();
-    assert.deepEqual(items.map((i) => i.label), ['Project: ' + path.basename(root), 'Idle', 'Auto-rebuild: on', 'Open preview', 'Pending changes (0)']);
+    assert.deepEqual(items.map((i) => i.label), ['Project: ' + path.basename(root), 'Python environment', 'Idle', 'Auto-rebuild: on', 'Open preview', 'Pending changes (0)']);
 
     // Preview: starts the server, opens the panel and the missing output triggers the first build.
     await registered.get('ncsMatterDocs.openPreview')();
@@ -399,5 +402,119 @@ test('switching the project resets the state, watches the new folder and opens i
 
     for (const d of [...context.subscriptions, ...restarted.subscriptions]) {
         d.dispose?.();
+    }
+});
+
+function fakePython(dir) {
+    // absolute tool paths: the test runs with a PATH that has no sphinx-build and nothing else
+    const file = path.join(dir, 'fake-python');
+    fs.writeFileSync(
+        file,
+        `#!/bin/sh
+case "$1 $2" in
+  "-m venv") /bin/mkdir -p "$3/bin"; /bin/cp "$0" "$3/bin/python";;
+  "-m pip") printf '#!/bin/sh\\necho built >&2\\n' > "\${0%/*}/sphinx-build"; /bin/chmod +x "\${0%/*}/sphinx-build";;
+esac
+`,
+        { mode: 0o755 },
+    );
+    return file;
+}
+
+async function waitFor(condition, what) {
+    for (let i = 0; i < 200 && !condition(); i++) {
+        await new Promise((r) => setTimeout(r, 20));
+    }
+    assert.ok(condition(), `timed out waiting for ${what}`);
+}
+
+test('selecting a project installs its managed environment once, reuses it and reloads on request', async () => {
+    const parent = tmpDir();
+    const addProject = (name) => {
+        fs.mkdirSync(path.join(parent, name, 'docs'), { recursive: true });
+        fs.writeFileSync(path.join(parent, name, 'docs', 'conf.py'), '');
+        fs.writeFileSync(path.join(parent, name, 'docs', 'index.rst'), 'x\n=\n');
+        fs.writeFileSync(path.join(parent, name, 'docs', 'requirements-doc.txt'), 'sphinx\n');
+    };
+    addProject('addon-a');
+    addProject('addon-b');
+
+    const { vscode, registered, created, settings } = makeVscode(path.join(parent, 'addon-a'));
+    settings.set('basePython', fakePython(parent));
+    // a PATH without sphinx-build, so that the lookup finds nothing
+    const infos = [];
+    vscode.window.showInformationMessage = async (m, ...a) => { infos.push(m); return undefined; };
+    vscode.window.showQuickPick = async (items) => items.find((i) => i.project?.name === 'addon-b');
+    const extension = load(vscode);
+    const context = makeContext();
+    const envRoot = (name) => fs.readdirSync(path.join(context.globalStorageUri.fsPath, 'envs')).filter((d) => d.startsWith(name));
+    const savedPath = process.env.PATH;
+    process.env.PATH = '/nonexistent';
+    try {
+        extension.activate(context);
+        await waitFor(() => infos.some((m) => /addon-a is ready/.test(m)), 'environment of addon-a');
+        assert.equal(envRoot('addon-a').length, 1);
+        assert.ok(created.statusBar.length > 0);
+        const tree = created.treeProviders.get('ncsMatterDocs.view');
+        assert.match(tree.getChildren().find((i) => i.label === 'Python environment').description, /managed environment/);
+
+        // switching installs the environment of the other add-on, addon-a is not touched
+        await registered.get('ncsMatterDocs.selectProject')();
+        await waitFor(() => infos.some((m) => /addon-b is ready/.test(m)), 'environment of addon-b');
+        assert.equal(envRoot('addon-b').length, 1);
+
+        // an existing environment is used without installing again
+        infos.length = 0;
+        const markerFile = path.join(context.globalStorageUri.fsPath, 'envs', envRoot('addon-b')[0], '.docs-viewer-env.json');
+        const installedAt = JSON.parse(fs.readFileSync(markerFile, 'utf8')).installedAt;
+        vscode.window.showQuickPick = async (items) => items.find((i) => i.project?.name === 'addon-a');
+        await registered.get('ncsMatterDocs.selectProject')();
+        vscode.window.showQuickPick = async (items) => items.find((i) => i.project?.name === 'addon-b');
+        await registered.get('ncsMatterDocs.selectProject')();
+        await new Promise((r) => setTimeout(r, 200));
+        assert.equal(infos.filter((m) => /is ready/.test(m)).length, 0, 'no second installation');
+        assert.equal(JSON.parse(fs.readFileSync(markerFile, 'utf8')).installedAt, installedAt);
+
+        // the reload button recreates it
+        fs.writeFileSync(path.join(path.dirname(markerFile), 'leftover'), 'x');
+        await new Promise((r) => setTimeout(r, 20));
+        await registered.get('ncsMatterDocs.reloadEnvironment')();
+        await waitFor(() => infos.some((m) => /addon-b is ready/.test(m)), 'reload of addon-b');
+        assert.ok(!fs.existsSync(path.join(path.dirname(markerFile), 'leftover')));
+        assert.notEqual(JSON.parse(fs.readFileSync(markerFile, 'utf8')).installedAt, installedAt);
+        assert.match(created.panels[0].webview.html, /id="reloadEnv"/);
+    } finally {
+        process.env.PATH = savedPath;
+        for (const d of context.subscriptions) {
+            d.dispose?.();
+        }
+    }
+});
+
+test('no environment is installed when Sphinx is configured explicitly or auto-setup is off', async () => {
+    const root = tmpDir();
+    fs.mkdirSync(path.join(root, 'docs'));
+    fs.writeFileSync(path.join(root, 'docs', 'conf.py'), '');
+    fs.writeFileSync(path.join(root, 'docs', 'requirements-doc.txt'), 'sphinx\n');
+    for (const configure of [(s) => s.set('sphinxBuildPath', '/bin/true'), (s) => s.set('autoSetupEnvironment', false)]) {
+        const { vscode, settings } = makeVscode(root);
+        configure(settings);
+        const infos = [];
+        vscode.window.showInformationMessage = async (m) => { infos.push(m); };
+        const extension = load(vscode);
+        const context = makeContext();
+        const savedPath = process.env.PATH;
+        process.env.PATH = '/nonexistent';
+        try {
+            extension.activate(context);
+            await new Promise((r) => setTimeout(r, 150));
+        } finally {
+            process.env.PATH = savedPath;
+        }
+        assert.equal(fs.existsSync(path.join(context.globalStorageUri.fsPath, 'envs')), false);
+        assert.deepEqual(infos, []);
+        for (const d of context.subscriptions) {
+            d.dispose?.();
+        }
     }
 });

@@ -132,6 +132,12 @@
         "category": "nRF Add-on Docs"
       },
       {
+        "command": "ncsMatterDocs.reloadEnvironment",
+        "title": "Reload Python Environment",
+        "category": "nRF Add-on Docs",
+        "icon": "$(package)"
+      },
+      {
         "command": "ncsMatterDocs.openSettings",
         "title": "Open Settings",
         "category": "nRF Add-on Docs",
@@ -168,22 +174,27 @@
         {
           "command": "ncsMatterDocs.rebuildAll",
           "when": "view == ncsMatterDocs.view",
+          "group": "navigation@5"
+        },
+        {
+          "command": "ncsMatterDocs.reloadEnvironment",
+          "when": "view == ncsMatterDocs.view",
           "group": "navigation@4"
         },
         {
           "command": "ncsMatterDocs.disableAutoRebuild",
           "when": "view == ncsMatterDocs.view && ncsMatterDocs.autoRebuild",
-          "group": "navigation@5"
+          "group": "navigation@6"
         },
         {
           "command": "ncsMatterDocs.enableAutoRebuild",
           "when": "view == ncsMatterDocs.view && !ncsMatterDocs.autoRebuild",
-          "group": "navigation@5"
+          "group": "navigation@6"
         },
         {
           "command": "ncsMatterDocs.cancelBuild",
           "when": "view == ncsMatterDocs.view",
-          "group": "navigation@6"
+          "group": "navigation@7"
         },
         {
           "command": "ncsMatterDocs.showOutput",
@@ -288,12 +299,22 @@
         "ncsMatterDocs.sphinxBuildPath": {
           "type": "string",
           "default": "",
-          "markdownDescription": "Path of the `sphinx-build` executable. If empty, the extension looks for `.venv`/`venv` in `docsDir`, the workspace folder and its parent, then for `sphinx-build` on `PATH`."
+          "markdownDescription": "Path of the `sphinx-build` executable. If empty, the environment managed by the extension is used, then `.venv`/`venv` folders near the project and `sphinx-build` on `PATH`."
         },
         "ncsMatterDocs.pythonPath": {
           "type": "string",
           "default": "",
           "markdownDescription": "Python interpreter used as `python -m sphinx`. Ignored if `sphinxBuildPath` is set."
+        },
+        "ncsMatterDocs.autoSetupEnvironment": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "When a project is selected and no Sphinx installation is found, create a Python environment for it in the extension storage folder of the editor and install the project's `requirements-doc.txt` (or `requirements.txt`) into it. An existing environment is reused. **Reload Environment** recreates it."
+        },
+        "ncsMatterDocs.basePython": {
+          "type": "string",
+          "default": "",
+          "markdownDescription": "Python used to create the managed environment. If empty, `python3` (`python` on Windows)."
         },
         "ncsMatterDocs.jobs": {
           "type": "string",

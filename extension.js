@@ -8,6 +8,7 @@ const { BuildRunner } = require('./src/core/buildRunner');
 const { IncludeIndex } = require('./src/core/includeIndex');
 const { PreviewServer } = require('./src/core/previewServer');
 const { resolveSphinxCommand } = require('./src/core/environment');
+const { envDirFor, isReady, isStale, createEnvironment } = require('./src/core/managedEnv');
 const { pickActive } = require('./src/core/projects');
 const { listProjects, readSettings, updateSetting, SECTION } = require('./src/settings');
 const { StatusBar } = require('./src/statusBar');
@@ -35,6 +36,11 @@ class DocsExtension {
         this.syncedPage = '';
 
         this.runner = new BuildRunner();
+        this.envRunner = new BuildRunner();
+        this.envBusy = null;
+        this.envProjectRoot = null;
+        this.envPromise = Promise.resolve();
+        this.staleOffered = new Set();
         this.deps = {
             getSettings: () => this.settings,
             runner: this.runner,
@@ -47,11 +53,16 @@ class DocsExtension {
             onMessage: (msg) => this.onPanelMessage(msg),
             onDispose: () => this.refreshUi(),
         });
-        this.statusBar = new StatusBar(this.controller, () => this.project?.name ?? '');
+        this.statusBar = new StatusBar(
+            this.controller,
+            () => this.project?.name ?? '',
+            () => this.envBusy,
+        );
         this.tree = new DocsTree(
             this.controller,
             () => (this.server.running ? this.server.origin : null),
             () => this.project?.name ?? '',
+            () => this.describeEnvironment(),
         );
     }
 
@@ -105,6 +116,7 @@ class DocsExtension {
         }
         if (rootChanged) {
             this.panel.setTitle(`Docs: ${project.name}`);
+            this.checkEnvironment();
         }
         const key = JSON.stringify([project.repoRoot, this.settings.watchPatterns]);
         if (key !== this.watchKey) {
@@ -149,6 +161,7 @@ class DocsExtension {
             docsDir: s.docsDir,
             repoRoot: s.repoRoot,
             defaultInterpreter: vscode.workspace.getConfiguration('python').get('defaultInterpreterPath', ''),
+            managedEnvDir: this.project ? this.envDir() : undefined,
         });
     }
 
@@ -358,6 +371,8 @@ class DocsExtension {
                 return this.onPreviewLocation(msg.path);
             case 'selectProject':
                 return this.selectProject();
+            case 'reloadEnvironment':
+                return this.installEnvironment({ recreate: true });
             case 'openLink':
                 return this.openExternalLink(msg.href);
             case 'openSource':
@@ -426,6 +441,7 @@ class DocsExtension {
             state: c.state,
             pending: c.pending.size,
             project: this.project.name,
+            envBusy: Boolean(this.envBusy),
             auto: this.settings.autoRebuild,
             text,
         });
@@ -516,6 +532,7 @@ class DocsExtension {
             ...(c.state === 'building' ? [{ label: '$(debug-stop) Cancel build', run: 'cancelBuild' }] : []),
             { label: '$(output) Show output', run: 'showOutput' },
             { label: '$(tools) Set up Python environment', run: 'setupEnvironment' },
+            { label: '$(package) Reload Python environment', run: 'reloadEnvironment' },
             { label: '$(gear) Settings', run: 'openSettings' },
         ];
         const picked = await vscode.window.showQuickPick(entries, { placeHolder: 'nRF Connect Add-on Docs Viewer' });
@@ -524,56 +541,161 @@ class DocsExtension {
         }
     }
 
+    // ---- Python environment -------------------------------------------
+
+    /** Environment of the active project, in the storage folder the editor keeps for this extension. */
+    envDir() {
+        return envDirFor(this.context.globalStorageUri.fsPath, this.project.repoRoot);
+    }
+
+    /** Short description of the environment that builds will use. */
+    describeEnvironment() {
+        if (this.envBusy) {
+            return { label: 'installing...', tooltip: `Installing the Python environment for ${this.envBusy}` };
+        }
+        if (!this.settings) {
+            return { label: '', tooltip: '' };
+        }
+        const sphinx = this.resolveSphinx();
+        const label = sphinx.found ? sphinx.source.replace(/ \/.*$/, '') : 'not found';
+        return { label, tooltip: sphinx.found ? `${sphinx.command}\n${sphinx.source}` : 'No Sphinx found. Run Set Up Python Environment.' };
+    }
+
+    /**
+     * Runs when a project becomes active. Uses the managed environment if it
+     * exists, installs it if Sphinx cannot be found anywhere else.
+     */
+    async checkEnvironment() {
+        if (this.envBusy && this.envProjectRoot !== this.project?.repoRoot) {
+            this.envRunner.cancel();
+            await this.envPromise;
+        }
+        const s = this.settings;
+        if (!s || s.sphinxBuildPath || s.pythonPath) {
+            return;
+        }
+        const dir = this.envDir();
+        if (isReady(dir)) {
+            if (isStale(dir, s.docsDir) && !this.staleOffered.has(s.repoRoot)) {
+                this.staleOffered.add(s.repoRoot);
+                vscode.window
+                    .showInformationMessage(
+                        `The documentation requirements of ${this.project.name} changed since its Python environment was installed.`,
+                        'Reload Environment',
+                    )
+                    .then((choice) => choice && vscode.commands.executeCommand('ncsMatterDocs.reloadEnvironment'));
+            }
+            return;
+        }
+        if (s.autoSetupEnvironment && !this.resolveSphinx().found) {
+            await this.installEnvironment({ recreate: false });
+        }
+    }
+
+    /** Creates the environment of the active project, or recreates it from scratch. */
+    installEnvironment({ recreate }) {
+        if (this.envBusy || !this.settings) {
+            return this.envPromise;
+        }
+        const project = this.project;
+        const s = this.settings;
+        this.envBusy = project.name;
+        this.envProjectRoot = project.repoRoot;
+        this.controller.hold = true;
+        this.refreshUi();
+        this.envPromise = (async () => {
+            let result;
+            try {
+                await vscode.window.withProgress(
+                    {
+                        location: vscode.ProgressLocation.Notification,
+                        title: `${recreate ? 'Reloading' : 'Installing'} the documentation environment for ${project.name}`,
+                        cancellable: true,
+                    },
+                    async (_progress, token) => {
+                        token.onCancellationRequested(() => this.envRunner.cancel());
+                        this.output.appendLine(`--- Python environment for ${project.name}: ${this.envDirOf(project)} ---`);
+                        result = await createEnvironment({
+                            storageRoot: this.context.globalStorageUri.fsPath,
+                            dir: this.envDirOf(project),
+                            docsDir: project.docsDir,
+                            basePython: s.basePython || (process.platform === 'win32' ? 'python' : 'python3'),
+                            recreate,
+                            runner: this.envRunner,
+                            log: (line) => this.output.appendLine(line),
+                            env: s.env,
+                        });
+                    },
+                );
+            } catch (error) {
+                result = { ok: false, reason: 'internal', error };
+            }
+            this.envBusy = null;
+            this.envProjectRoot = null;
+            this.reportEnvironment(result, project);
+            const heldBuild = this.controller.heldMode !== null;
+            this.controller.release();
+            if (result.ok && !heldBuild && this.project?.repoRoot === project.repoRoot) {
+                const built = fs.existsSync(path.join(this.settings.outDir, 'index.html'));
+                this.controller.build(built ? 'incremental' : 'full', { manual: true });
+            }
+            this.refreshUi();
+        })();
+        return this.envPromise;
+    }
+
+    envDirOf(project) {
+        return envDirFor(this.context.globalStorageUri.fsPath, project.repoRoot);
+    }
+
+    reportEnvironment(result, project) {
+        if (result.ok) {
+            this.failureNotified = false;
+            const overridden = this.settings.sphinxBuildPath || this.settings.pythonPath;
+            vscode.window.showInformationMessage(
+                `Documentation environment of ${project.name} is ready.` +
+                    (overridden ? ' Note: ncsMatterDocs.sphinxBuildPath / pythonPath override it.' : ''),
+            );
+            return;
+        }
+        if (result.reason === 'cancelled') {
+            this.output.appendLine('--- Environment setup cancelled ---');
+            return;
+        }
+        const messages = {
+            'no-requirements': `No requirements-doc.txt or requirements.txt found in ${project.docsDir}. Install Sphinx yourself and set ncsMatterDocs.pythonPath.`,
+            'python-missing': 'Python was not found. Install Python 3 or set ncsMatterDocs.basePython.',
+            'venv-failed': 'Creating the virtual environment failed. On Debian or Ubuntu install the python3-venv package.',
+            'pip-failed': 'Installing the documentation requirements failed (network access?).',
+            'sphinx-missing': 'The requirements were installed but they do not contain Sphinx.',
+            internal: `Setting up the environment failed: ${result.error?.message}`,
+        };
+        vscode.window
+            .showErrorMessage(messages[result.reason] ?? 'Setting up the environment failed.', 'Show Output', 'Open Settings')
+            .then((choice) => {
+                if (choice === 'Show Output') {
+                    this.output.show(true);
+                } else if (choice === 'Open Settings') {
+                    vscode.commands.executeCommand('ncsMatterDocs.openSettings');
+                }
+            });
+    }
+
     async setupEnvironment() {
         if (!this.settings) {
             return;
         }
-        const venv = path.join(this.settings.docsDir, '.venv');
-        const choice = await vscode.window.showInformationMessage(
-            `Create a virtual environment in ${venv} and install the documentation requirements (needs network access)?`,
-            { modal: true },
-            'Create',
-        );
-        if (choice !== 'Create') {
+        if (isReady(this.envDir())) {
+            const choice = await vscode.window.showInformationMessage(
+                `The environment of ${this.project.name} is ready: ${this.envDir()}`,
+                'Reload Environment',
+            );
+            if (choice) {
+                await this.installEnvironment({ recreate: true });
+            }
             return;
         }
-        const win = process.platform === 'win32';
-        const requirements = ['requirements-doc.txt', 'requirements.txt'].find((f) =>
-            fs.existsSync(path.join(this.settings.docsDir, f)),
-        );
-        if (!requirements) {
-            vscode.window.showErrorMessage(`No requirements-doc.txt or requirements.txt found in ${this.settings.docsDir}.`);
-            return;
-        }
-        const python = win ? 'python' : 'python3';
-        const venvPython = win ? '.venv\\Scripts\\python' : '.venv/bin/python';
-        const task = new vscode.Task(
-            { type: 'shell' },
-            vscode.TaskScope.Workspace,
-            'Set up documentation environment',
-            'nRF Connect Add-on Docs Viewer',
-            new vscode.ShellExecution(
-                `${python} -m venv .venv && ${venvPython} -m pip install -r ${requirements}`,
-                { cwd: this.settings.docsDir },
-            ),
-        );
-        const execution = await vscode.tasks.executeTask(task);
-        const listener = vscode.tasks.onDidEndTaskProcess((e) => {
-            if (e.execution !== execution) {
-                return;
-            }
-            listener.dispose();
-            if (e.exitCode === 0) {
-                vscode.window.showInformationMessage('Documentation environment is ready. Building the documentation.');
-                this.failureNotified = false;
-                this.controller.build('full', { manual: true });
-            } else {
-                vscode.window.showErrorMessage(
-                    `Setting up the documentation environment failed (exit code ${e.exitCode}). See the task terminal.`,
-                );
-            }
-        });
-        this.context.subscriptions.push(listener);
+        await this.installEnvironment({ recreate: false });
     }
 
     registerCommands() {
@@ -588,6 +710,7 @@ class DocsExtension {
         };
         cmd('openPreview', () => this.openPreview());
         cmd('selectProject', () => this.selectProject());
+        cmd('reloadEnvironment', needsProject(() => this.installEnvironment({ recreate: true })));
         cmd('rebuildChanges', needsProject(() => this.controller.build('incremental', { manual: true })));
         cmd('rebuildAll', needsProject(() => this.controller.build('full', { manual: true })));
         cmd('toggleAutoRebuild', needsProject(() => this.setAutoRebuild(!this.settings.autoRebuild)));
