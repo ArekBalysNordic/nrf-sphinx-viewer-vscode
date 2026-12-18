@@ -124,11 +124,21 @@ The Sphinx command is chosen in this order:
 
 1. `ncsMatterDocs.sphinxBuildPath`
 2. `ncsMatterDocs.pythonPath` (runs `python -m sphinx`)
-3. `.venv` or `venv` in `docs/`, the workspace folder, or its parent folder
-4. `sphinx-build` on `PATH` (so starting VS Code from an activated shell works)
-5. `python3 -m sphinx`
+3. The active virtual environment (`VIRTUAL_ENV`, set when VS Code is started from an activated shell)
+4. `.venv` or `venv` in `docs/`, the workspace folder, or its parent folder
+5. `sphinx-build` on `PATH`
+6. `python.defaultInterpreterPath` of the Python extension, as `python -m sphinx`
+7. `python3 -m sphinx`
 
 The output channel prints the command that was used.
+
+If a build fails because Sphinx or one of its extensions (for example
+`sphinx_ncs_theme`) is not installed, the error message names the missing
+module and the command that was used. **Set Up Environment** runs
+`python3 -m venv .venv` and `pip install -r requirements-doc.txt` in `docs/` as
+a VS Code task and starts a full rebuild when it succeeds. Every failed build
+that you start yourself (button or command) shows its error; automatic rebuilds
+show only the first failure until a build succeeds.
 
 ## Syntax highlighting for `.rst`
 
