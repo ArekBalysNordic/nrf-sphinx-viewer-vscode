@@ -11,6 +11,7 @@ Works in VS Code 1.85 or newer and in editors built on it, such as Cursor.
 
 ## Features
 
+- Switch between add-ons (`ncs-matter`, `ncs-zigbee`, ...) with one command.
 - Preview tab with live reload, also available in the default browser.
 - Auto-rebuild on file changes, or manual **Rebuild changes** when it is off.
 - **Full rebuild** button (clean output, re-read all sources).
@@ -78,6 +79,26 @@ window open a folder that contains `docs/conf.py`.
 | `src/*.js` | VS Code UI: settings, status bar, sidebar tree, preview panel, semantic tokens |
 | `syntaxes/`, `language-configuration.json` | reStructuredText grammar and editor behavior |
 | `test/` | `node --test` suites; `extension.test.js` loads the extension against a fake `vscode` API |
+
+## Switching between add-ons
+
+One window can show the documentation of any add-on. Run **NCS Matter Docs:
+Select Project (Add-on)**, or use the root-folder icon in the sidebar view, the
+**Project** button of the preview toolbar, or the status bar menu. The list
+contains:
+
+- the workspace folders that have a `docs/conf.py`,
+- the folders next to them with a `docs/conf.py` (for example `ncs-zigbee`,
+  `ncs-knx-iot` and `ncs-door-lock-app` next to `ncs-matter`),
+- **Browse for another folder...**, whose choice is remembered for the workspace.
+
+After you choose a project the extension watches only that project, opens its
+preview and runs an incremental build to catch up with changes made while it
+was not watched. The choice is remembered per workspace. The build directory
+comes from `BUILDDIR` in the project's `docs/Makefile` (for example `build` in
+`ncs-door-lock-app`), unless `ncsMatterDocs.buildDir` is set. Python
+environments are looked up per project, so run **Set Up Python Environment**
+once for every add-on that has no environment yet.
 
 ## Use
 
