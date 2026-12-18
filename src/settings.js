@@ -1,8 +1,8 @@
 'use strict';
 
-const fs = require('fs');
 const path = require('path');
 const vscode = require('vscode');
+const { findProjects, readMakefileBuildDir } = require('./core/projects');
 
 const SECTION = 'ncsMatterDocs';
 
@@ -10,20 +10,13 @@ function config() {
     return vscode.workspace.getConfiguration(SECTION);
 }
 
-/**
- * Finds the Sphinx project: the workspace folder that contains `<docsDir>/conf.py`.
- * @returns {{repoRoot: string, docsDir: string}|null}
- */
-function detectProject() {
-    const docsSetting = config().get('docsDir', 'docs');
-    for (const folder of vscode.workspace.workspaceFolders ?? []) {
-        const repoRoot = folder.uri.fsPath;
-        const docsDir = path.resolve(repoRoot, docsSetting);
-        if (fs.existsSync(path.join(docsDir, 'conf.py'))) {
-            return { repoRoot, docsDir };
-        }
-    }
-    return null;
+/** Projects that can be previewed; see core/projects.js. */
+function listProjects(chosenRoots) {
+    return findProjects({
+        workspaceRoots: (vscode.workspace.workspaceFolders ?? []).map((f) => f.uri.fsPath),
+        chosenRoots,
+        docsSetting: config().get('docsDir', 'docs'),
+    });
 }
 
 /**
@@ -32,7 +25,10 @@ function detectProject() {
  */
 function readSettings(project) {
     const c = config();
-    const buildDir = path.resolve(project.docsDir, c.get('buildDir', '_build_sphinx'));
+    const buildDir = path.resolve(
+        project.docsDir,
+        c.get('buildDir', '') || readMakefileBuildDir(project.docsDir) || '_build_sphinx',
+    );
     return {
         repoRoot: project.repoRoot,
         docsDir: project.docsDir,
@@ -64,4 +60,4 @@ function updateSetting(key, value) {
     return config().update(key, value, vscode.ConfigurationTarget.Workspace);
 }
 
-module.exports = { SECTION, detectProject, readSettings, updateSetting };
+module.exports = { SECTION, listProjects, readSettings, updateSetting };

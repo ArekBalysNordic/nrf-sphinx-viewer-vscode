@@ -8,7 +8,8 @@ const { BuildRunner } = require('./src/core/buildRunner');
 const { IncludeIndex } = require('./src/core/includeIndex');
 const { PreviewServer } = require('./src/core/previewServer');
 const { resolveSphinxCommand } = require('./src/core/environment');
-const { detectProject, readSettings, updateSetting, SECTION } = require('./src/settings');
+const { pickActive } = require('./src/core/projects');
+const { listProjects, readSettings, updateSetting, SECTION } = require('./src/settings');
 const { StatusBar } = require('./src/statusBar');
 const { DocsTree } = require('./src/treeView');
 const { PreviewPanel } = require('./src/previewPanel');
@@ -46,8 +47,12 @@ class DocsExtension {
             onMessage: (msg) => this.onPanelMessage(msg),
             onDispose: () => this.refreshUi(),
         });
-        this.statusBar = new StatusBar(this.controller);
-        this.tree = new DocsTree(this.controller, () => (this.server.running ? this.server.origin : null));
+        this.statusBar = new StatusBar(this.controller, () => this.project?.name ?? '');
+        this.tree = new DocsTree(
+            this.controller,
+            () => (this.server.running ? this.server.origin : null),
+            () => this.project?.name ?? '',
+        );
     }
 
     init() {
@@ -73,10 +78,19 @@ class DocsExtension {
 
     // ---- configuration -------------------------------------------------
 
+    chosenRoots() {
+        return this.context.workspaceState.get('chosenRoots', []);
+    }
+
+    availableProjects() {
+        return listProjects(this.chosenRoots());
+    }
+
     reconfigure() {
-        const project = detectProject();
+        const project = pickActive(this.availableProjects(), this.context.workspaceState.get('activeRoot'));
         const wasAuto = this.settings?.autoRebuild;
         const docsChanged = project?.docsDir !== this.project?.docsDir;
+        const rootChanged = project?.repoRoot !== this.project?.repoRoot;
         this.project = project;
         vscode.commands.executeCommand('setContext', 'ncsMatterDocs.hasProject', project !== null);
         if (!project) {
@@ -88,6 +102,9 @@ class DocsExtension {
         this.settings = readSettings(project);
         if (docsChanged) {
             this.deps.index = new IncludeIndex(project.docsDir);
+        }
+        if (rootChanged) {
+            this.panel.setTitle(`Docs: ${project.name}`);
         }
         const key = JSON.stringify([project.repoRoot, this.settings.watchPatterns]);
         if (key !== this.watchKey) {
@@ -339,6 +356,8 @@ class DocsExtension {
                 return this.setAutoRebuild(Boolean(msg.value));
             case 'location':
                 return this.onPreviewLocation(msg.path);
+            case 'selectProject':
+                return this.selectProject();
             case 'openLink':
                 return this.openExternalLink(msg.href);
             case 'openSource':
@@ -406,6 +425,7 @@ class DocsExtension {
         this.panel.postState({
             state: c.state,
             pending: c.pending.size,
+            project: this.project.name,
             auto: this.settings.autoRebuild,
             text,
         });
@@ -415,11 +435,81 @@ class DocsExtension {
         await updateSetting('autoRebuild', value);
     }
 
+    /** Lets the user pick the add-on whose documentation is shown, then opens its preview. */
+    async selectProject() {
+        const origins = { workspace: 'workspace folder', chosen: 'chosen folder', sibling: 'next to the workspace folder' };
+        const items = this.availableProjects().map((project) => ({
+            label: `${project.repoRoot === this.project?.repoRoot ? '$(check)' : '$(book)'} ${project.name}`,
+            description: origins[project.origin],
+            detail: project.repoRoot,
+            project,
+        }));
+        items.push({ label: '$(folder-opened) Browse for another folder...', browse: true });
+        const picked = await vscode.window.showQuickPick(items, {
+            placeHolder: 'Select the documentation project to preview',
+            matchOnDetail: true,
+        });
+        if (!picked) {
+            return;
+        }
+        let project = picked.project;
+        if (picked.browse) {
+            project = await this.browseForProject();
+        }
+        if (project) {
+            await this.switchProject(project);
+        }
+    }
+
+    async browseForProject() {
+        const [folder] =
+            (await vscode.window.showOpenDialog({
+                canSelectFolders: true,
+                canSelectFiles: false,
+                canSelectMany: false,
+                openLabel: 'Select project folder',
+                defaultUri: this.project ? vscode.Uri.file(path.dirname(this.project.repoRoot)) : undefined,
+            })) ?? [];
+        if (!folder) {
+            return null;
+        }
+        const docsDir = vscode.workspace.getConfiguration(SECTION).get('docsDir', 'docs');
+        if (!fs.existsSync(path.join(folder.fsPath, docsDir, 'conf.py'))) {
+            vscode.window.showErrorMessage(`${path.join(folder.fsPath, docsDir, 'conf.py')} does not exist.`);
+            return null;
+        }
+        const chosen = new Set(this.chosenRoots());
+        chosen.add(folder.fsPath);
+        await this.context.workspaceState.update('chosenRoots', [...chosen]);
+        return this.availableProjects().find((p) => p.repoRoot === path.resolve(folder.fsPath)) ?? null;
+    }
+
+    async switchProject(project) {
+        const changed = project.repoRoot !== this.project?.repoRoot;
+        if (changed) {
+            await this.context.workspaceState.update('activeRoot', project.repoRoot);
+            this.controller.reset();
+            this.diagnostics.clear();
+            this.buildDiagnostics = new Map();
+            this.syncedPage = '';
+            this.failureNotified = false;
+            this.lastBroadcast = '';
+            this.reconfigure();
+            this.output.appendLine(`--- Project: ${project.name} (${project.docsDir}) ---`);
+        }
+        await this.openPreview();
+        const built = fs.existsSync(path.join(this.settings.outDir, 'index.html'));
+        if (changed && built && this.controller.state !== 'building') {
+            this.controller.build('incremental');
+        }
+    }
+
     async showMenu() {
         const c = this.controller;
         const auto = this.settings?.autoRebuild;
         const entries = [
             { label: '$(preview) Open preview', run: 'openPreview' },
+            { label: `$(root-folder) Switch project (now: ${this.project?.name ?? 'none'})`, run: 'selectProject' },
             { label: `$(sync) Rebuild changes${c.pending.size ? ` (${c.pending.size})` : ''}`, run: 'rebuildChanges' },
             { label: '$(refresh) Full rebuild', run: 'rebuildAll' },
             { label: auto ? '$(eye-closed) Turn auto-rebuild off' : '$(eye) Turn auto-rebuild on', run: 'toggleAutoRebuild' },
@@ -440,7 +530,7 @@ class DocsExtension {
         }
         const venv = path.join(this.settings.docsDir, '.venv');
         const choice = await vscode.window.showInformationMessage(
-            `Create a virtual environment in ${venv} and install requirements-doc.txt (needs network access)?`,
+            `Create a virtual environment in ${venv} and install the documentation requirements (needs network access)?`,
             { modal: true },
             'Create',
         );
@@ -448,6 +538,13 @@ class DocsExtension {
             return;
         }
         const win = process.platform === 'win32';
+        const requirements = ['requirements-doc.txt', 'requirements.txt'].find((f) =>
+            fs.existsSync(path.join(this.settings.docsDir, f)),
+        );
+        if (!requirements) {
+            vscode.window.showErrorMessage(`No requirements-doc.txt or requirements.txt found in ${this.settings.docsDir}.`);
+            return;
+        }
         const python = win ? 'python' : 'python3';
         const venvPython = win ? '.venv\\Scripts\\python' : '.venv/bin/python';
         const task = new vscode.Task(
@@ -456,7 +553,7 @@ class DocsExtension {
             'Set up documentation environment',
             'NCS Matter Docs',
             new vscode.ShellExecution(
-                `${python} -m venv .venv && ${venvPython} -m pip install -r requirements-doc.txt`,
+                `${python} -m venv .venv && ${venvPython} -m pip install -r ${requirements}`,
                 { cwd: this.settings.docsDir },
             ),
         );
@@ -490,6 +587,7 @@ class DocsExtension {
             return fn();
         };
         cmd('openPreview', () => this.openPreview());
+        cmd('selectProject', () => this.selectProject());
         cmd('rebuildChanges', needsProject(() => this.controller.build('incremental', { manual: true })));
         cmd('rebuildAll', needsProject(() => this.controller.build('full', { manual: true })));
         cmd('toggleAutoRebuild', needsProject(() => this.setAutoRebuild(!this.settings.autoRebuild)));

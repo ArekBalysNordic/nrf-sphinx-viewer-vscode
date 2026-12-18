@@ -103,8 +103,9 @@ function makeVscode(workspaceRoot) {
                 return item;
             },
             registerTreeDataProvider: (id, provider) => { created.treeProviders.set(id, provider); return disposable; },
-            createWebviewPanel: () => {
+            createWebviewPanel: (_type, title) => {
                 const panel = {
+                    title,
                     posted: [],
                     webview: {
                         cspSource: 'csp',
@@ -122,6 +123,7 @@ function makeVscode(workspaceRoot) {
             visibleTextEditors: [],
             showTextDocument: async (uri, options) => { created.shown.push({ file: uri.fsPath, options }); },
             showQuickPick: async () => undefined,
+            showOpenDialog: async () => undefined,
             showWarningMessage: async () => undefined,
             showErrorMessage: async () => undefined,
             showInformationMessage: async () => undefined,
@@ -148,6 +150,18 @@ function makeVscode(workspaceRoot) {
     return { vscode, registered, created, settings };
 }
 
+function makeContext() {
+    const state = new Map();
+    return {
+        subscriptions: [],
+        extensionPath: __dirname,
+        workspaceState: {
+            get: (key, dflt) => (state.has(key) ? state.get(key) : dflt),
+            update: async (key, value) => { state.set(key, value); },
+        },
+    };
+}
+
 function load(vscode) {
     const original = Module._load;
     Module._load = function (request, ...rest) {
@@ -171,7 +185,7 @@ test('every contributed command is registered and activation wires up the projec
     fs.writeFileSync(path.join(root, 'docs', 'conf.py'), '');
     const { vscode, registered, created } = makeVscode(root);
     const extension = load(vscode);
-    const context = { subscriptions: [], extensionPath: __dirname };
+    const context = makeContext();
 
     extension.activate(context);
 
@@ -189,7 +203,7 @@ test('every contributed command is registered and activation wires up the projec
 
     const tree = created.treeProviders.get('ncsMatterDocs.view');
     const items = tree.getChildren();
-    assert.deepEqual(items.map((i) => i.label), ['Idle', 'Auto-rebuild: on', 'Open preview', 'Pending changes (0)']);
+    assert.deepEqual(items.map((i) => i.label), ['Project: ' + path.basename(root), 'Idle', 'Auto-rebuild: on', 'Open preview', 'Pending changes (0)']);
 
     // Preview: starts the server, opens the panel and the missing output triggers the first build.
     await registered.get('ncsMatterDocs.openPreview')();
@@ -208,7 +222,7 @@ test('without docs/conf.py the commands warn instead of failing', async () => {
     const warnings = [];
     vscode.window.showWarningMessage = async (m) => warnings.push(m);
     const extension = load(vscode);
-    extension.activate({ subscriptions: [], extensionPath: __dirname });
+    extension.activate(makeContext());
     assert.equal(created.contexts.get('ncsMatterDocs.hasProject'), false);
     await registered.get('ncsMatterDocs.rebuildChanges')();
     assert.equal(warnings.length, 1);
@@ -229,7 +243,7 @@ test('every failed manual rebuild shows an error that names the missing module a
         return undefined;
     };
     const extension = load(vscode);
-    const context = { subscriptions: [], extensionPath: __dirname };
+    const context = makeContext();
     extension.activate(context);
 
     const waitForErrors = async (count) => {
@@ -265,7 +279,7 @@ test('following a link in the preview opens the source of that page, extension n
     const { vscode, registered, created, settings } = makeVscode(root);
     settings.set('sphinxBuildPath', '/bin/true');
     const extension = load(vscode);
-    const context = { subscriptions: [], extensionPath: __dirname };
+    const context = makeContext();
     extension.activate(context);
     await registered.get('ncsMatterDocs.openPreview')();
     const panel = created.panels[0];
@@ -312,7 +326,7 @@ test('links that the preview cannot show are opened in the system browser, only 
     const { vscode, registered, created, settings } = makeVscode(root);
     settings.set('sphinxBuildPath', '/bin/true');
     const extension = load(vscode);
-    const context = { subscriptions: [], extensionPath: __dirname };
+    const context = makeContext();
     extension.activate(context);
     await registered.get('ncsMatterDocs.openPreview')();
     const panel = created.panels[0];
@@ -330,6 +344,60 @@ test('links that the preview cannot show are opened in the system browser, only 
     assert.equal(created.shown.length, 0, 'external links never open a source file');
 
     for (const d of context.subscriptions) {
+        d.dispose?.();
+    }
+});
+
+test('switching the project resets the state, watches the new folder and opens its preview', async () => {
+    const parent = tmpDir();
+    const add = (name, makefile) => {
+        fs.mkdirSync(path.join(parent, name, 'docs'), { recursive: true });
+        fs.writeFileSync(path.join(parent, name, 'docs', 'conf.py'), '');
+        fs.writeFileSync(path.join(parent, name, 'docs', 'index.rst'), 'x\n=\n');
+        if (makefile) {
+            fs.writeFileSync(path.join(parent, name, 'docs', 'Makefile'), makefile);
+        }
+    };
+    add('ncs-matter');
+    add('ncs-zigbee', 'BUILDDIR = build\n');
+
+    const { vscode, registered, created, settings } = makeVscode(path.join(parent, 'ncs-matter'));
+    settings.set('sphinxBuildPath', '/bin/true');
+    let quickPickItems;
+    vscode.window.showQuickPick = async (items) => {
+        quickPickItems = items;
+        return items.find((i) => i.project?.name === 'ncs-zigbee');
+    };
+    const extension = load(vscode);
+    const context = makeContext();
+    extension.activate(context);
+    const tree = created.treeProviders.get('ncsMatterDocs.view');
+    assert.equal(tree.getChildren()[0].label, 'Project: ncs-matter');
+    assert.equal(created.watchers[0].pattern.base.fsPath, path.join(parent, 'ncs-matter'));
+
+    await registered.get('ncsMatterDocs.selectProject')();
+
+    const names = quickPickItems.filter((i) => i.project).map((i) => i.project.name);
+    assert.deepEqual(names, ['ncs-matter', 'ncs-zigbee']);
+    assert.ok(quickPickItems.some((i) => i.browse));
+    assert.equal(context.workspaceState.get('activeRoot'), path.join(parent, 'ncs-zigbee'));
+    assert.equal(tree.getChildren()[0].label, 'Project: ncs-zigbee');
+    const lastWatcher = created.watchers.at(-1);
+    assert.equal(lastWatcher.pattern.base.fsPath, path.join(parent, 'ncs-zigbee'));
+    assert.equal(created.panels.length, 1);
+    assert.equal(created.panels[0].title, 'Docs: ncs-zigbee');
+    assert.match(created.panels[0].webview.html, /id="project"/);
+    assert.ok(created.panels[0].posted.some((m) => m.type === 'state' && m.project === 'ncs-zigbee'));
+
+    // the choice survives a restart
+    const second = makeVscode(path.join(parent, 'ncs-matter'));
+    const again = load(second.vscode);
+    const restarted = makeContext();
+    await restarted.workspaceState.update('activeRoot', path.join(parent, 'ncs-zigbee'));
+    again.activate(restarted);
+    assert.equal(second.created.treeProviders.get('ncsMatterDocs.view').getChildren()[0].label, 'Project: ncs-zigbee');
+
+    for (const d of [...context.subscriptions, ...restarted.subscriptions]) {
         d.dispose?.();
     }
 });

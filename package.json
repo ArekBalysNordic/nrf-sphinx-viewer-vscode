@@ -50,6 +50,12 @@
     ],
     "commands": [
       {
+        "command": "ncsMatterDocs.selectProject",
+        "title": "Select Project (Add-on)",
+        "category": "NCS Matter Docs",
+        "icon": "$(root-folder)"
+      },
+      {
         "command": "ncsMatterDocs.openPreview",
         "title": "Open Preview",
         "category": "NCS Matter Docs",
@@ -137,34 +143,39 @@
       ],
       "view/title": [
         {
-          "command": "ncsMatterDocs.openPreview",
+          "command": "ncsMatterDocs.selectProject",
           "when": "view == ncsMatterDocs.view",
           "group": "navigation@1"
         },
         {
-          "command": "ncsMatterDocs.rebuildChanges",
+          "command": "ncsMatterDocs.openPreview",
           "when": "view == ncsMatterDocs.view",
           "group": "navigation@2"
         },
         {
-          "command": "ncsMatterDocs.rebuildAll",
+          "command": "ncsMatterDocs.rebuildChanges",
           "when": "view == ncsMatterDocs.view",
           "group": "navigation@3"
         },
         {
+          "command": "ncsMatterDocs.rebuildAll",
+          "when": "view == ncsMatterDocs.view",
+          "group": "navigation@4"
+        },
+        {
           "command": "ncsMatterDocs.disableAutoRebuild",
           "when": "view == ncsMatterDocs.view && ncsMatterDocs.autoRebuild",
-          "group": "navigation@4"
+          "group": "navigation@5"
         },
         {
           "command": "ncsMatterDocs.enableAutoRebuild",
           "when": "view == ncsMatterDocs.view && !ncsMatterDocs.autoRebuild",
-          "group": "navigation@4"
+          "group": "navigation@5"
         },
         {
           "command": "ncsMatterDocs.cancelBuild",
           "when": "view == ncsMatterDocs.view",
-          "group": "navigation@5"
+          "group": "navigation@6"
         },
         {
           "command": "ncsMatterDocs.showOutput",
@@ -217,12 +228,12 @@
         "ncsMatterDocs.docsDir": {
           "type": "string",
           "default": "docs",
-          "markdownDescription": "Sphinx source directory (contains `conf.py`), relative to the workspace folder."
+          "markdownDescription": "Sphinx source directory (contains `conf.py`), relative to the root folder of each project."
         },
         "ncsMatterDocs.buildDir": {
           "type": "string",
-          "default": "_build_sphinx",
-          "markdownDescription": "Build directory relative to `docsDir`. HTML goes to `<buildDir>/html` and doctrees to `<buildDir>/doctrees`, the same layout as `make html`."
+          "default": "",
+          "markdownDescription": "Build directory relative to `docsDir`. HTML goes to `<buildDir>/html` and doctrees to `<buildDir>/doctrees`, the same layout as `make html`. If empty, `BUILDDIR` from `docsDir/Makefile` is used, or `_build_sphinx`."
         },
         "ncsMatterDocs.watchPatterns": {
           "type": "array",

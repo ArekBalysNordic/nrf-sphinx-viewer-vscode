@@ -4,9 +4,13 @@ const vscode = require('vscode');
 
 /** Three status bar items: state (opens menu), "rebuild changes", "full rebuild". */
 class StatusBar {
-    /** @param {import('./core/controller').BuildController} controller */
-    constructor(controller) {
+    /**
+     * @param {import('./core/controller').BuildController} controller
+     * @param {() => string} getProjectName
+     */
+    constructor(controller, getProjectName) {
         this.controller = controller;
+        this.getProjectName = getProjectName;
         const L = vscode.StatusBarAlignment.Left;
         this.state = vscode.window.createStatusBarItem(L, 40);
         this.state.command = 'ncsMatterDocs.showMenu';
@@ -43,16 +47,16 @@ class StatusBar {
 
         if (c.state === 'building') {
             const p = c.progress ? ` ${c.progress.percent}%` : '';
-            this.state.text = `$(sync~spin) Docs: building${p}`;
+            this.state.text = `$(sync~spin) ${this.getProjectName()}: building${p}`;
             this.state.tooltip = c.progress ? `${c.progress.phase}: ${c.progress.detail}` : 'Sphinx is running';
         } else if (c.state === 'failed') {
-            this.state.text = '$(error) Docs: build failed';
+            this.state.text = `$(error) ${this.getProjectName()}: build failed`;
             this.state.tooltip = 'Click for actions. Output channel has the details.';
             this.state.backgroundColor = err;
         } else {
             const last = c.lastResult;
             const suffix = last?.warnings ? ` $(warning) ${last.warnings}` : '';
-            this.state.text = `$(book) Docs: ${n > 0 ? `${n} pending` : 'up to date'}${suffix}`;
+            this.state.text = `$(book) ${this.getProjectName()}: ${n > 0 ? `${n} pending` : 'up to date'}${suffix}`;
             this.state.tooltip = `Auto-rebuild is ${auto ? 'on' : 'off'}. Click for actions.`;
         }
 

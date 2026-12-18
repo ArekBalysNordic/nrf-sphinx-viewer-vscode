@@ -8,10 +8,12 @@ class DocsTree {
     /**
      * @param {import('./core/controller').BuildController} controller
      * @param {() => string|null} getPreviewUrl
+     * @param {() => string} getProjectName
      */
-    constructor(controller, getPreviewUrl) {
+    constructor(controller, getPreviewUrl, getProjectName) {
         this.controller = controller;
         this.getPreviewUrl = getPreviewUrl;
+        this.getProjectName = getProjectName;
         this._emitter = new vscode.EventEmitter();
         this.onDidChangeTreeData = this._emitter.event;
     }
@@ -49,6 +51,11 @@ class DocsTree {
         }
 
         const items = [];
+        const project = new vscode.TreeItem(`Project: ${this.getProjectName()}`);
+        project.iconPath = new vscode.ThemeIcon('root-folder');
+        project.tooltip = 'Click to switch to the documentation of another add-on';
+        project.command = { command: 'ncsMatterDocs.selectProject', title: 'Select Project' };
+        items.push(project);
         const state = new vscode.TreeItem(
             c.state === 'building' ? 'Building' : c.state === 'failed' ? 'Build failed' : 'Idle',
         );

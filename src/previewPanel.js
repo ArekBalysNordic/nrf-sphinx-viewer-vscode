@@ -19,6 +19,14 @@ class PreviewPanel {
         this.frameBase = '';
         this.currentPath = '/index.html';
         this.lastState = null;
+        this.title = 'NCS Matter Docs';
+    }
+
+    setTitle(title) {
+        this.title = title;
+        if (this.panel) {
+            this.panel.title = title;
+        }
     }
 
     get visible() {
@@ -39,7 +47,7 @@ class PreviewPanel {
         }
         this.panel = vscode.window.createWebviewPanel(
             'ncsMatterDocsPreview',
-            'NCS Matter Docs',
+            this.title,
             { viewColumn: vscode.ViewColumn.Beside, preserveFocus: true },
             { enableScripts: true, retainContextWhenHidden: true },
         );
@@ -107,6 +115,7 @@ class PreviewPanel {
 </style></head>
 <body>
   <div id="bar">
+    <button id="project" title="Switch to the documentation of another add-on">Project</button>
     <button id="rebuild" class="primary" title="Rebuild the changed files">Rebuild changes</button>
     <button id="full" title="Clean build: re-read and re-write all pages">Full rebuild</button>
     <button id="cancel" title="Stop the running build" hidden>Cancel</button>
@@ -120,6 +129,7 @@ class PreviewPanel {
   const vscode = acquireVsCodeApi();
   const $ = (id) => document.getElementById(id);
   const send = (cmd) => vscode.postMessage({ cmd });
+  $('project').onclick = () => send('selectProject');
   $('rebuild').onclick = () => send('rebuild');
   $('full').onclick = () => send('full');
   $('cancel').onclick = () => send('cancel');
@@ -138,6 +148,7 @@ class PreviewPanel {
       $('full').disabled = building;
       $('cancel').hidden = !building;
       $('auto').checked = d.auto;
+      $('project').textContent = 'Project: ' + d.project;
       $('rebuild').textContent = d.pending > 0 ? 'Rebuild changes (' + d.pending + ')' : 'Rebuild changes';
       $('status').className = d.state === 'failed' ? 'failed' : '';
       $('status').textContent = d.text;
