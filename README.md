@@ -24,14 +24,20 @@ Works in VS Code 1.85 or newer and in editors built on it, such as Cursor.
 
 Get `nrf-sphinx-viewer-vscode-<version>.vsix` from the
 [releases](https://github.com/ArekBalysNordic/nrf-sphinx-viewer-vscode/releases)
-or [build it yourself](#build-the-extension), then install it:
+or [build it yourself](#build-the-extension), then install it in VS Code or
+Cursor with one of these methods:
 
-```bash
-code --install-extension nrf-sphinx-viewer-vscode-0.1.0.vsix      # VS Code
-cursor --install-extension nrf-sphinx-viewer-vscode-0.1.0.vsix    # Cursor
-```
+- **Drag and drop:** open the Extensions view (`Ctrl+Shift+X`) and drag the
+  `.vsix` file from your file manager into the Extensions panel.
+- **Menu:** in the Extensions view choose `…` and **Install from VSIX…**, then
+  select the file.
+- **Command line:**
 
-Alternatively open the Extensions view, choose `…` and **Install from VSIX…**.
+  ```bash
+  code --install-extension nrf-sphinx-viewer-vscode-0.1.0.vsix      # VS Code
+  cursor --install-extension nrf-sphinx-viewer-vscode-0.1.0.vsix    # Cursor
+  ```
+
 Reload the window afterwards.
 
 ### Python environment
@@ -51,7 +57,7 @@ npm test             # unit tests, no VS Code needed
 npm run package      # creates nrf-sphinx-viewer-vscode-<version>.vsix
 ```
 
-Share the resulting `.vsix` file; the recipient installs it as described above.
+Share the resulting `.vsix` file. The recipient can drag it into the Extensions view or install it as described above.
 `npm run package:install` builds the file and installs it into VS Code; use `npm run package:install -- cursor` for Cursor.
 
 To publish a release, push a tag such as `v0.1.0`. The
