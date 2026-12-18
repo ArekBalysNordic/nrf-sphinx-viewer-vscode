@@ -1,0 +1,193 @@
+'use strict';
+
+// Loads extension.js against a small fake of the vscode API. This catches wiring
+// errors (typos, missing commands); behaviour is covered by core.test.js.
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const Module = require('module');
+const { EventEmitter } = require('events');
+
+const pkg = require('../package.json');
+
+const extensionRoot = path.resolve(__dirname, '..');
+
+function makeVscode(workspaceRoot) {
+    const registered = new Map();
+    const settings = new Map();
+    const created = { statusBar: [], watchers: [], panels: [], contexts: new Map(), treeProviders: new Map() };
+    const noop = () => {};
+    const disposable = { dispose: noop };
+    const event = () => disposable;
+
+    class Uri {
+        constructor(fsPath) {
+            this.fsPath = fsPath;
+            this.scheme = 'file';
+        }
+        static file(p) {
+            return new Uri(p);
+        }
+        static parse(s) {
+            const u = new Uri(s);
+            u.scheme = s.split(':')[0];
+            u.toString = () => s;
+            return u;
+        }
+    }
+
+    const vscode = {
+        Uri,
+        StatusBarAlignment: { Left: 1, Right: 2 },
+        ThemeColor: class { constructor(id) { this.id = id; } },
+        ThemeIcon: class { constructor(id, color) { this.id = id; this.color = color; } },
+        TreeItem: class { constructor(label, state) { this.label = label; this.collapsibleState = state; } },
+        TreeItemCollapsibleState: { None: 0, Collapsed: 1, Expanded: 2 },
+        EventEmitter: class {
+            constructor() { this.e = new EventEmitter(); this.event = (fn) => { this.e.on('x', fn); return disposable; }; }
+            fire(v) { this.e.emit('x', v); }
+            dispose() {}
+        },
+        Range: class { constructor(a, b, c, d) { Object.assign(this, { a, b, c, d }); } },
+        Diagnostic: class { constructor(range, message, severity) { Object.assign(this, { range, message, severity }); } },
+        DiagnosticSeverity: { Error: 0, Warning: 1 },
+        RelativePattern: class { constructor(base, pattern) { this.base = base; this.pattern = pattern; } },
+        ViewColumn: { One: 1, Beside: -2 },
+        ConfigurationTarget: { Workspace: 2 },
+        commands: {
+            registerCommand: (id, fn) => { registered.set(id, fn); return disposable; },
+            executeCommand: async (id, ...args) => {
+                if (id === 'setContext') { created.contexts.set(args[0], args[1]); return undefined; }
+                return registered.get(id)?.(...args);
+            },
+        },
+        env: {
+            asExternalUri: async (u) => u,
+            openExternal: async () => true,
+        },
+        SemanticTokensLegend: class { constructor(types, modifiers) { Object.assign(this, { types, modifiers }); } },
+        SemanticTokensBuilder: class {
+            constructor() { this.tokens = []; }
+            push(...t) { this.tokens.push(t); }
+            build() { return this.tokens; }
+        },
+        languages: {
+            createDiagnosticCollection: () => ({ set: noop, delete: noop, clear: noop, dispose: noop }),
+            registerDocumentSemanticTokensProvider: (selector, provider) => {
+                created.semantic = { selector, provider };
+                return disposable;
+            },
+        },
+        window: {
+            createOutputChannel: () => ({ appendLine: noop, clear: noop, show: noop, dispose: noop }),
+            createStatusBarItem: () => {
+                const item = { show: noop, hide: noop, dispose: noop };
+                created.statusBar.push(item);
+                return item;
+            },
+            registerTreeDataProvider: (id, provider) => { created.treeProviders.set(id, provider); return disposable; },
+            createWebviewPanel: () => {
+                const panel = {
+                    webview: { cspSource: 'csp', html: '', postMessage: async () => true, onDidReceiveMessage: event },
+                    onDidDispose: event, reveal: noop, dispose: noop,
+                };
+                created.panels.push(panel);
+                return panel;
+            },
+            onDidChangeActiveTextEditor: event,
+            activeTextEditor: undefined,
+            showQuickPick: async () => undefined,
+            showWarningMessage: async () => undefined,
+            showErrorMessage: async () => undefined,
+            showInformationMessage: async () => undefined,
+        },
+        workspace: {
+            workspaceFolders: [{ uri: Uri.file(workspaceRoot) }],
+            getConfiguration: () => ({
+                get: (key, dflt) => (settings.has(key) ? settings.get(key) : defaults[key] ?? dflt),
+                update: async (key, value) => { settings.set(key, value); },
+            }),
+            onDidChangeConfiguration: event,
+            onDidChangeWorkspaceFolders: event,
+            createFileSystemWatcher: (pattern) => {
+                const w = { pattern, onDidCreate: noop, onDidChange: noop, onDidDelete: noop, dispose: noop };
+                created.watchers.push(w);
+                return w;
+            },
+        },
+    };
+    const defaults = {};
+    for (const [key, spec] of Object.entries(pkg.contributes.configuration.properties)) {
+        defaults[key.replace('ncsMatterDocs.', '')] = spec.default;
+    }
+    return { vscode, registered, created };
+}
+
+function load(vscode) {
+    const original = Module._load;
+    Module._load = function (request, ...rest) {
+        return request === 'vscode' ? vscode : original.call(this, request, ...rest);
+    };
+    try {
+        for (const key of Object.keys(require.cache)) {
+            if (key.startsWith(extensionRoot) && !key.includes('node_modules') && !key.startsWith(path.join(extensionRoot, 'test'))) {
+                delete require.cache[key];
+            }
+        }
+        return require('../extension.js');
+    } finally {
+        Module._load = original;
+    }
+}
+
+test('every contributed command is registered and activation wires up the project', async () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ncsdocs-ext-'));
+    fs.mkdirSync(path.join(root, 'docs'));
+    fs.writeFileSync(path.join(root, 'docs', 'conf.py'), '');
+    const { vscode, registered, created } = makeVscode(root);
+    const extension = load(vscode);
+    const context = { subscriptions: [], extensionPath: __dirname };
+
+    extension.activate(context);
+
+    for (const { command } of pkg.contributes.commands) {
+        assert.ok(registered.has(command), `${command} is not registered`);
+    }
+    assert.equal(created.contexts.get('ncsMatterDocs.hasProject'), true);
+    assert.equal(created.contexts.get('ncsMatterDocs.autoRebuild'), true);
+    assert.equal(created.watchers.length, pkg.contributes.configuration.properties['ncsMatterDocs.watchPatterns'].default.length);
+    assert.equal(created.statusBar.length, 3);
+
+    const doc = { lineCount: 3, lineAt: (i) => ({ text: ['Title', '#####', 'body'][i] }) };
+    assert.equal(created.semantic.selector.language, 'restructuredtext');
+    assert.deepEqual(created.semantic.provider.provideDocumentSemanticTokens(doc), [[0, 0, 5, 0, 0]]);
+
+    const tree = created.treeProviders.get('ncsMatterDocs.view');
+    const items = tree.getChildren();
+    assert.deepEqual(items.map((i) => i.label), ['Idle', 'Auto-rebuild: on', 'Open preview', 'Pending changes (0)']);
+
+    // Preview: starts the server, opens the panel and the missing output triggers the first build.
+    await registered.get('ncsMatterDocs.openPreview')();
+    assert.equal(created.panels.length, 1);
+    assert.match(created.panels[0].webview.html, /<iframe id="frame" src="http:\/\/127\.0\.0\.1:\d+\/index\.html"/);
+    assert.match(created.panels[0].webview.html, /frame-src http:\/\/127\.0\.0\.1:\d+/);
+
+    for (const d of context.subscriptions) {
+        d.dispose?.();
+    }
+});
+
+test('without docs/conf.py the commands warn instead of failing', async () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ncsdocs-ext-'));
+    const { vscode, registered, created } = makeVscode(root);
+    const warnings = [];
+    vscode.window.showWarningMessage = async (m) => warnings.push(m);
+    const extension = load(vscode);
+    extension.activate({ subscriptions: [], extensionPath: __dirname });
+    assert.equal(created.contexts.get('ncsMatterDocs.hasProject'), false);
+    await registered.get('ncsMatterDocs.rebuildChanges')();
+    assert.equal(warnings.length, 1);
+});

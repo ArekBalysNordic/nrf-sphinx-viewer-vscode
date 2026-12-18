@@ -1,0 +1,616 @@
+{
+  "name": "ncs-matter-docs",
+  "displayName": "NCS Matter Docs",
+  "description": "Build and live-preview the Sphinx documentation of the Matter add-on for nRF Connect SDK, with incremental rebuilds on file changes.",
+  "version": "0.1.0",
+  "publisher": "ncs-matter",
+  "private": true,
+  "license": "Apache-2.0",
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "categories": [
+    "Other"
+  ],
+  "activationEvents": [
+    "workspaceContains:docs/conf.py",
+    "onLanguage:restructuredtext"
+  ],
+  "main": "./extension.js",
+  "scripts": {
+    "test": "node --test \"test/*.test.js\"",
+    "package": "vsce package",
+    "package:install": "npm run package && code --install-extension ncs-matter-docs-0.1.0.vsix"
+  },
+  "contributes": {
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "ncsMatterDocs",
+          "title": "NCS Matter Docs",
+          "icon": "media/book.svg"
+        }
+      ]
+    },
+    "views": {
+      "ncsMatterDocs": [
+        {
+          "id": "ncsMatterDocs.view",
+          "name": "Documentation",
+          "when": "ncsMatterDocs.hasProject"
+        }
+      ]
+    },
+    "viewsWelcome": [
+      {
+        "view": "ncsMatterDocs.view",
+        "contents": "No Sphinx project found. Open the ncs-matter repository folder (it contains docs/conf.py) or set ncsMatterDocs.docsDir.\n[Open Settings](command:ncsMatterDocs.openSettings)",
+        "when": "!ncsMatterDocs.hasProject"
+      }
+    ],
+    "commands": [
+      {
+        "command": "ncsMatterDocs.openPreview",
+        "title": "Open Preview",
+        "category": "NCS Matter Docs",
+        "icon": "$(preview)"
+      },
+      {
+        "command": "ncsMatterDocs.rebuildChanges",
+        "title": "Rebuild Changes",
+        "category": "NCS Matter Docs",
+        "icon": "$(sync)"
+      },
+      {
+        "command": "ncsMatterDocs.rebuildAll",
+        "title": "Full Rebuild",
+        "category": "NCS Matter Docs",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "ncsMatterDocs.toggleAutoRebuild",
+        "title": "Toggle Auto-Rebuild",
+        "category": "NCS Matter Docs"
+      },
+      {
+        "command": "ncsMatterDocs.enableAutoRebuild",
+        "title": "Auto-Rebuild: Turn On",
+        "category": "NCS Matter Docs",
+        "icon": "$(eye-closed)"
+      },
+      {
+        "command": "ncsMatterDocs.disableAutoRebuild",
+        "title": "Auto-Rebuild: Turn Off",
+        "category": "NCS Matter Docs",
+        "icon": "$(eye)"
+      },
+      {
+        "command": "ncsMatterDocs.cancelBuild",
+        "title": "Cancel Build",
+        "category": "NCS Matter Docs",
+        "icon": "$(debug-stop)"
+      },
+      {
+        "command": "ncsMatterDocs.openInBrowser",
+        "title": "Open Preview in Browser",
+        "category": "NCS Matter Docs",
+        "icon": "$(link-external)"
+      },
+      {
+        "command": "ncsMatterDocs.openCurrentSource",
+        "title": "Open Source of Previewed Page",
+        "category": "NCS Matter Docs"
+      },
+      {
+        "command": "ncsMatterDocs.showOutput",
+        "title": "Show Build Output",
+        "category": "NCS Matter Docs",
+        "icon": "$(output)"
+      },
+      {
+        "command": "ncsMatterDocs.showMenu",
+        "title": "Show Menu",
+        "category": "NCS Matter Docs"
+      },
+      {
+        "command": "ncsMatterDocs.setupEnvironment",
+        "title": "Set Up Python Environment",
+        "category": "NCS Matter Docs"
+      },
+      {
+        "command": "ncsMatterDocs.openSettings",
+        "title": "Open Settings",
+        "category": "NCS Matter Docs",
+        "icon": "$(gear)"
+      }
+    ],
+    "menus": {
+      "commandPalette": [
+        {
+          "command": "ncsMatterDocs.enableAutoRebuild",
+          "when": "false"
+        },
+        {
+          "command": "ncsMatterDocs.disableAutoRebuild",
+          "when": "false"
+        }
+      ],
+      "view/title": [
+        {
+          "command": "ncsMatterDocs.openPreview",
+          "when": "view == ncsMatterDocs.view",
+          "group": "navigation@1"
+        },
+        {
+          "command": "ncsMatterDocs.rebuildChanges",
+          "when": "view == ncsMatterDocs.view",
+          "group": "navigation@2"
+        },
+        {
+          "command": "ncsMatterDocs.rebuildAll",
+          "when": "view == ncsMatterDocs.view",
+          "group": "navigation@3"
+        },
+        {
+          "command": "ncsMatterDocs.disableAutoRebuild",
+          "when": "view == ncsMatterDocs.view && ncsMatterDocs.autoRebuild",
+          "group": "navigation@4"
+        },
+        {
+          "command": "ncsMatterDocs.enableAutoRebuild",
+          "when": "view == ncsMatterDocs.view && !ncsMatterDocs.autoRebuild",
+          "group": "navigation@4"
+        },
+        {
+          "command": "ncsMatterDocs.cancelBuild",
+          "when": "view == ncsMatterDocs.view",
+          "group": "navigation@5"
+        },
+        {
+          "command": "ncsMatterDocs.showOutput",
+          "when": "view == ncsMatterDocs.view",
+          "group": "overflow@1"
+        },
+        {
+          "command": "ncsMatterDocs.openInBrowser",
+          "when": "view == ncsMatterDocs.view",
+          "group": "overflow@2"
+        },
+        {
+          "command": "ncsMatterDocs.setupEnvironment",
+          "when": "view == ncsMatterDocs.view",
+          "group": "overflow@3"
+        },
+        {
+          "command": "ncsMatterDocs.openSettings",
+          "when": "view == ncsMatterDocs.view",
+          "group": "overflow@4"
+        }
+      ],
+      "editor/title": [
+        {
+          "command": "ncsMatterDocs.openPreview",
+          "when": "ncsMatterDocs.hasProject && resourceExtname == .rst",
+          "group": "navigation@1"
+        },
+        {
+          "command": "ncsMatterDocs.rebuildChanges",
+          "when": "ncsMatterDocs.hasProject && resourceExtname == .rst && !ncsMatterDocs.autoRebuild",
+          "group": "navigation@2"
+        }
+      ]
+    },
+    "configuration": {
+      "title": "NCS Matter Docs",
+      "properties": {
+        "ncsMatterDocs.autoRebuild": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "Rebuild automatically when documentation sources change on disk and refresh the preview. When off, changes are collected and rebuilt with the **Rebuild Changes** button."
+        },
+        "ncsMatterDocs.autoRebuildDelay": {
+          "type": "number",
+          "default": 1000,
+          "minimum": 100,
+          "markdownDescription": "Milliseconds to wait after the last file change before an automatic rebuild starts."
+        },
+        "ncsMatterDocs.docsDir": {
+          "type": "string",
+          "default": "docs",
+          "markdownDescription": "Sphinx source directory (contains `conf.py`), relative to the workspace folder."
+        },
+        "ncsMatterDocs.buildDir": {
+          "type": "string",
+          "default": "_build_sphinx",
+          "markdownDescription": "Build directory relative to `docsDir`. HTML goes to `<buildDir>/html` and doctrees to `<buildDir>/doctrees`, the same layout as `make html`."
+        },
+        "ncsMatterDocs.watchPatterns": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [
+            "docs/**",
+            "samples/**/*.rst",
+            "samples/**/sample.yaml",
+            "samples/**/Kconfig*",
+            "subsys/**/*.rst",
+            "subsys/**/Kconfig*",
+            "west.yml"
+          ],
+          "markdownDescription": "Globs, relative to the workspace folder, of files that make the documentation outdated. Build directories, `.git`, virtual environments and editor temp files are always ignored."
+        },
+        "ncsMatterDocs.fullRebuildTriggers": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [
+            "west.yml",
+            "docs/_extensions/**"
+          ],
+          "markdownDescription": "Globs of changed files for which an incremental build is not enough (Sphinx extensions, manifests). A change to one of them upgrades the next rebuild to a full rebuild. Unknown file types inside `docsDir` (for example `.py`, `.yaml`, `.json`) do the same."
+        },
+        "ncsMatterDocs.fullRebuildCleans": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "Delete the HTML output and doctrees before a full rebuild, so pages of removed sources do not remain."
+        },
+        "ncsMatterDocs.runDoxygenOnFullRebuild": {
+          "type": "boolean",
+          "default": false,
+          "markdownDescription": "Run `doxygen Doxyfile` in `docsDir` before Sphinx on a full rebuild (the Breathe XML input)."
+        },
+        "ncsMatterDocs.doxygenPath": {
+          "type": "string",
+          "default": "doxygen",
+          "description": "Doxygen executable."
+        },
+        "ncsMatterDocs.sphinxBuildPath": {
+          "type": "string",
+          "default": "",
+          "markdownDescription": "Path of the `sphinx-build` executable. If empty, the extension looks for `.venv`/`venv` in `docsDir`, the workspace folder and its parent, then for `sphinx-build` on `PATH`."
+        },
+        "ncsMatterDocs.pythonPath": {
+          "type": "string",
+          "default": "",
+          "markdownDescription": "Python interpreter used as `python -m sphinx`. Ignored if `sphinxBuildPath` is set."
+        },
+        "ncsMatterDocs.jobs": {
+          "type": "string",
+          "default": "auto",
+          "markdownDescription": "Value for `sphinx-build -j`. Use `auto`, a number, or an empty string to disable parallel builds."
+        },
+        "ncsMatterDocs.extraArgs": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [],
+          "markdownDescription": "Additional `sphinx-build` arguments, for example `[\"-W\", \"--keep-going\"]`."
+        },
+        "ncsMatterDocs.env": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "default": {},
+          "description": "Extra environment variables for the build processes."
+        },
+        "ncsMatterDocs.previewPort": {
+          "type": "number",
+          "default": 0,
+          "description": "Port of the local preview server on 127.0.0.1. 0 selects a free port."
+        },
+        "ncsMatterDocs.previewFollowsEditor": {
+          "type": "boolean",
+          "default": true,
+          "description": "Show the page of the source file when switching to it in the editor."
+        },
+        "ncsMatterDocs.showChangedPage": {
+          "type": "boolean",
+          "default": true,
+          "description": "After a rebuild, switch the preview to the page of the most recently changed file."
+        },
+        "ncsMatterDocs.autoOpenPreview": {
+          "type": "boolean",
+          "default": false,
+          "description": "Open the preview when a workspace with a Sphinx project is opened."
+        },
+        "ncsMatterDocs.clearOutputOnBuild": {
+          "type": "boolean",
+          "default": true,
+          "description": "Clear the output channel when a build starts."
+        }
+      }
+    },
+    "languages": [
+      {
+        "id": "restructuredtext",
+        "aliases": [
+          "reStructuredText",
+          "reST",
+          "RST"
+        ],
+        "extensions": [
+          ".rst",
+          ".rest"
+        ],
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "restructuredtext",
+        "scopeName": "text.rst.ncs",
+        "path": "./syntaxes/rst.tmLanguage.json",
+        "embeddedLanguages": {
+          "meta.embedded.block.c": "c",
+          "meta.embedded.block.cpp": "cpp",
+          "meta.embedded.block.python": "python",
+          "meta.embedded.block.shellscript": "shellscript",
+          "meta.embedded.block.yaml": "yaml",
+          "meta.embedded.block.json": "json",
+          "meta.embedded.block.cmake": "cmake",
+          "meta.embedded.block.javascript": "javascript",
+          "meta.embedded.block.xml": "xml",
+          "meta.embedded.block.html": "html",
+          "meta.embedded.block.ini": "ini",
+          "meta.embedded.block.diff": "diff",
+          "meta.embedded.block.restructuredtext": "restructuredtext"
+        }
+      }
+    ],
+    "semanticTokenTypes": [
+      {
+        "id": "rstHeading1",
+        "superType": "type",
+        "description": "Section title, level 1"
+      },
+      {
+        "id": "rstHeading2",
+        "superType": "type",
+        "description": "Section title, level 2"
+      },
+      {
+        "id": "rstHeading3",
+        "superType": "type",
+        "description": "Section title, level 3"
+      },
+      {
+        "id": "rstHeading4",
+        "superType": "type",
+        "description": "Section title, level 4"
+      },
+      {
+        "id": "rstHeading5",
+        "superType": "type",
+        "description": "Section title, level 5 and deeper"
+      }
+    ],
+    "semanticTokenScopes": [
+      {
+        "language": "restructuredtext",
+        "scopes": {
+          "rstHeading1": [
+            "markup.heading.rst"
+          ],
+          "rstHeading2": [
+            "markup.heading.rst"
+          ],
+          "rstHeading3": [
+            "markup.heading.rst"
+          ],
+          "rstHeading4": [
+            "markup.heading.rst"
+          ],
+          "rstHeading5": [
+            "markup.heading.rst"
+          ]
+        }
+      }
+    ],
+    "configurationDefaults": {
+      "files.associations": {
+        "**/docs/includes/**/*.txt": "restructuredtext",
+        "**/docs/links.txt": "restructuredtext",
+        "**/docs/shortcuts.txt": "restructuredtext"
+      },
+      "[restructuredtext]": {
+        "editor.semanticHighlighting.enabled": true,
+        "editor.tokenColorCustomizations": {
+          "textMateRules": [
+            {
+              "scope": "keyword.control.directive.rst",
+              "settings": {
+                "foreground": "#B565E0",
+                "fontStyle": "bold"
+              }
+            },
+            {
+              "scope": "constant.language.code-language.rst",
+              "settings": {
+                "foreground": "#D6842A"
+              }
+            },
+            {
+              "scope": [
+                "punctuation.definition.directive.rst",
+                "punctuation.definition.field.rst",
+                "punctuation.definition.role.rst",
+                "punctuation.definition.label.rst",
+                "punctuation.definition.literal-block.rst",
+                "punctuation.definition.raw.rst"
+              ],
+              "settings": {
+                "foreground": "#8A8F98"
+              }
+            },
+            {
+              "scope": "entity.name.function.role.rst",
+              "settings": {
+                "foreground": "#2E9BD6"
+              }
+            },
+            {
+              "scope": "string.other.role-content.rst",
+              "settings": {
+                "foreground": "#5FA040"
+              }
+            },
+            {
+              "scope": [
+                "markup.underline.link.rst",
+                "string.other.link-text.rst"
+              ],
+              "settings": {
+                "foreground": "#3C8DDE",
+                "fontStyle": "underline"
+              }
+            },
+            {
+              "scope": "punctuation.definition.link.rst",
+              "settings": {
+                "foreground": "#8A8F98"
+              }
+            },
+            {
+              "scope": "string.other.interpreted.rst",
+              "settings": {
+                "foreground": "#5FA040"
+              }
+            },
+            {
+              "scope": "markup.raw.inline.rst",
+              "settings": {
+                "foreground": "#D6842A"
+              }
+            },
+            {
+              "scope": "markup.raw.block.rst",
+              "settings": {
+                "foreground": "#C27A3A"
+              }
+            },
+            {
+              "scope": "markup.bold.rst",
+              "settings": {
+                "foreground": "#D19A22",
+                "fontStyle": "bold"
+              }
+            },
+            {
+              "scope": "markup.italic.rst",
+              "settings": {
+                "foreground": "#D19A22",
+                "fontStyle": "italic"
+              }
+            },
+            {
+              "scope": "entity.name.label.rst",
+              "settings": {
+                "foreground": "#20A39E",
+                "fontStyle": "bold"
+              }
+            },
+            {
+              "scope": "entity.name.label.footnote.rst",
+              "settings": {
+                "foreground": "#20A39E"
+              }
+            },
+            {
+              "scope": [
+                "entity.other.attribute-name.field.rst",
+                "entity.other.attribute-name.option.rst"
+              ],
+              "settings": {
+                "foreground": "#2E9BD6"
+              }
+            },
+            {
+              "scope": "string.unquoted.option-value.rst",
+              "settings": {
+                "foreground": "#5FA040"
+              }
+            },
+            {
+              "scope": "string.unquoted.directive-argument.rst",
+              "settings": {
+                "foreground": "#5FA040"
+              }
+            },
+            {
+              "scope": "variable.other.substitution.rst",
+              "settings": {
+                "foreground": "#20A39E"
+              }
+            },
+            {
+              "scope": "punctuation.definition.list.begin.rst",
+              "settings": {
+                "foreground": "#D9576B",
+                "fontStyle": "bold"
+              }
+            },
+            {
+              "scope": [
+                "markup.heading.adornment.rst",
+                "punctuation.definition.table.rst"
+              ],
+              "settings": {
+                "foreground": "#8A8F98"
+              }
+            },
+            {
+              "scope": [
+                "comment.block.rst",
+                "punctuation.definition.comment.rst"
+              ],
+              "settings": {
+                "foreground": "#6F9A52",
+                "fontStyle": "italic"
+              }
+            }
+          ]
+        },
+        "editor.semanticTokenColorCustomizations": {
+          "enabled": true,
+          "rules": {
+            "rstHeading1": {
+              "foreground": "#D19A22",
+              "bold": true
+            },
+            "rstHeading2": {
+              "foreground": "#D6842A",
+              "bold": true
+            },
+            "rstHeading3": {
+              "foreground": "#D9576B",
+              "bold": true
+            },
+            "rstHeading4": {
+              "foreground": "#B565E0",
+              "bold": true
+            },
+            "rstHeading5": {
+              "foreground": "#3C8DDE",
+              "bold": true
+            }
+          }
+        }
+      }
+    }
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/ArekBalysNordic/nrf-sphinx-viewer-vscode.git"
+  },
+  "bugs": {
+    "url": "https://github.com/ArekBalysNordic/nrf-sphinx-viewer-vscode/issues"
+  },
+  "homepage": "https://github.com/ArekBalysNordic/nrf-sphinx-viewer-vscode#readme",
+  "devDependencies": {
+    "@vscode/vsce": "^3.2.0"
+  }
+}
