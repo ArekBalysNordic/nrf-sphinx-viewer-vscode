@@ -1,0 +1,461 @@
+'use strict';
+
+const fs = require('fs');
+const path = require('path');
+const vscode = require('vscode');
+const { BuildController } = require('./src/core/controller');
+const { BuildRunner } = require('./src/core/buildRunner');
+const { IncludeIndex } = require('./src/core/includeIndex');
+const { PreviewServer } = require('./src/core/previewServer');
+const { resolveSphinxCommand } = require('./src/core/environment');
+const { detectProject, readSettings, updateSetting, SECTION } = require('./src/settings');
+const { StatusBar } = require('./src/statusBar');
+const { DocsTree } = require('./src/treeView');
+const { PreviewPanel } = require('./src/previewPanel');
+const { registerHeadingTokens } = require('./src/semanticTokens');
+
+const OUTPUT_TAIL_LINES = 60;
+
+class DocsExtension {
+    /** @param {vscode.ExtensionContext} context */
+    constructor(context) {
+        this.context = context;
+        this.output = vscode.window.createOutputChannel('NCS Matter Docs');
+        this.diagnostics = vscode.languages.createDiagnosticCollection('ncs-matter-docs');
+        this.project = null;
+        this.settings = null;
+        this.watchers = [];
+        this.watchKey = '';
+        this.outputTail = [];
+        this.buildDiagnostics = new Map();
+        this.lastBroadcast = '';
+        this.failureNotified = false;
+
+        this.runner = new BuildRunner();
+        this.deps = {
+            getSettings: () => this.settings,
+            runner: this.runner,
+            resolveSphinx: () => this.resolveSphinx(),
+            index: null,
+        };
+        this.controller = new BuildController(this.deps);
+        this.server = new PreviewServer(() => this.settings.outDir);
+        this.panel = new PreviewPanel({
+            onMessage: (msg) => this.onPanelMessage(msg),
+            onDispose: () => this.refreshUi(),
+        });
+        this.statusBar = new StatusBar(this.controller);
+        this.tree = new DocsTree(this.controller, () => (this.server.running ? this.server.origin : null));
+    }
+
+    init() {
+        const c = this.context;
+        c.subscriptions.push(
+            this,
+            vscode.window.registerTreeDataProvider('ncsMatterDocs.view', this.tree),
+            vscode.workspace.onDidChangeConfiguration((e) => {
+                if (e.affectsConfiguration(SECTION)) {
+                    this.reconfigure();
+                }
+            }),
+            vscode.workspace.onDidChangeWorkspaceFolders(() => this.reconfigure()),
+            vscode.window.onDidChangeActiveTextEditor((editor) => this.followEditor(editor)),
+        );
+        this.registerCommands();
+        this.wireController();
+        this.reconfigure();
+        if (this.settings?.autoOpenPreview) {
+            this.openPreview();
+        }
+    }
+
+    // ---- configuration -------------------------------------------------
+
+    reconfigure() {
+        const project = detectProject();
+        const wasAuto = this.settings?.autoRebuild;
+        const docsChanged = project?.docsDir !== this.project?.docsDir;
+        this.project = project;
+        vscode.commands.executeCommand('setContext', 'ncsMatterDocs.hasProject', project !== null);
+        if (!project) {
+            this.settings = null;
+            this.disposeWatchers();
+            this.statusBar.hide();
+            return;
+        }
+        this.settings = readSettings(project);
+        if (docsChanged) {
+            this.deps.index = new IncludeIndex(project.docsDir);
+        }
+        const key = JSON.stringify([project.repoRoot, this.settings.watchPatterns]);
+        if (key !== this.watchKey) {
+            this.createWatchers();
+            this.watchKey = key;
+        }
+        if (this.settings.autoRebuild && !wasAuto && this.controller.pending.size > 0) {
+            this.controller.scheduleAuto();
+        } else if (!this.settings.autoRebuild) {
+            this.controller.cancelScheduled();
+        }
+        vscode.commands.executeCommand('setContext', 'ncsMatterDocs.autoRebuild', this.settings.autoRebuild);
+        this.statusBar.show();
+        this.refreshUi();
+    }
+
+    createWatchers() {
+        this.disposeWatchers();
+        const folder = vscode.Uri.file(this.project.repoRoot);
+        for (const pattern of this.settings.watchPatterns) {
+            const watcher = vscode.workspace.createFileSystemWatcher(new vscode.RelativePattern(folder, pattern));
+            watcher.onDidCreate((uri) => this.controller.recordChange(uri.fsPath, 'created'));
+            watcher.onDidChange((uri) => this.controller.recordChange(uri.fsPath, 'changed'));
+            watcher.onDidDelete((uri) => this.controller.recordChange(uri.fsPath, 'deleted'));
+            this.watchers.push(watcher);
+        }
+    }
+
+    disposeWatchers() {
+        for (const w of this.watchers) {
+            w.dispose();
+        }
+        this.watchers = [];
+        this.watchKey = '';
+    }
+
+    resolveSphinx() {
+        const s = this.settings;
+        return resolveSphinxCommand({
+            sphinxBuildPath: s.sphinxBuildPath,
+            pythonPath: s.pythonPath,
+            docsDir: s.docsDir,
+            repoRoot: s.repoRoot,
+        });
+    }
+
+    // ---- controller events -----------------------------------------------
+
+    wireController() {
+        const c = this.controller;
+        c.on('output', (line) => {
+            this.output.appendLine(line);
+            this.outputTail.push(line);
+            if (this.outputTail.length > OUTPUT_TAIL_LINES) {
+                this.outputTail.shift();
+            }
+        });
+        c.on('diagnostic', (d) => this.collectDiagnostic(d));
+        c.on('pending', () => this.refreshUi());
+        c.on('state', (state) => {
+            if (state === 'building' && this.lastBroadcast !== 'building') {
+                this.onBuildStarted();
+            }
+            if (state !== this.lastBroadcast) {
+                this.lastBroadcast = state;
+                this.server.broadcast(state);
+            }
+            this.refreshUi();
+        });
+        c.on('finished', (result) => this.onBuildFinished(result));
+    }
+
+    onBuildStarted() {
+        this.buildDiagnostics = new Map();
+        this.outputTail = [];
+        if (this.settings.clearOutputOnBuild) {
+            this.output.clear();
+        }
+        const mode = this.controller.currentMode === 'full' ? 'Full rebuild' : 'Incremental build';
+        this.output.appendLine(`--- ${mode} started ${new Date().toLocaleTimeString()} ---`);
+    }
+
+    collectDiagnostic(d) {
+        const range = new vscode.Range(d.line, 0, d.line, Number.MAX_SAFE_INTEGER);
+        const severity = d.severity === 'error' ? vscode.DiagnosticSeverity.Error : vscode.DiagnosticSeverity.Warning;
+        const diagnostic = new vscode.Diagnostic(range, d.message, severity);
+        diagnostic.source = 'sphinx';
+        const list = this.buildDiagnostics.get(d.file) ?? [];
+        list.push(diagnostic);
+        this.buildDiagnostics.set(d.file, list);
+    }
+
+    publishDiagnostics(result) {
+        if (result.mode === 'full') {
+            this.diagnostics.clear();
+        } else {
+            for (const file of result.changedSources) {
+                this.diagnostics.delete(vscode.Uri.file(file));
+            }
+        }
+        for (const [file, list] of this.buildDiagnostics) {
+            this.diagnostics.set(vscode.Uri.file(file), list);
+        }
+    }
+
+    onBuildFinished(result) {
+        if (result.cancelled) {
+            this.output.appendLine('--- Build cancelled ---');
+            return;
+        }
+        this.publishDiagnostics(result);
+        const seconds = (result.durationMs / 1000).toFixed(1);
+        if (result.ok) {
+            this.failureNotified = false;
+            this.output.appendLine(
+                `--- ${result.mode} build finished in ${seconds}s (${result.warnings} warnings, ${result.errors} errors) ---`,
+            );
+            this.server.broadcast('reload');
+            this.revealChangedPage(result);
+        } else {
+            this.output.appendLine(`--- Build failed after ${seconds}s ---`);
+            this.notifyFailure(result);
+        }
+    }
+
+    notifyFailure(result) {
+        if (this.failureNotified) {
+            return;
+        }
+        this.failureNotified = true;
+        const tail = this.outputTail.join('\n');
+        const missing = result.error?.code === 'ENOENT' || /No module named '?sphinx/.test(tail);
+        if (missing) {
+            const what = result.error?.path ?? 'Sphinx';
+            vscode.window
+                .showErrorMessage(
+                    `Cannot run ${what}. Install the documentation requirements, or point the extension to your Python environment.`,
+                    'Set Up Environment',
+                    'Open Settings',
+                )
+                .then((choice) => {
+                    if (choice === 'Set Up Environment') {
+                        vscode.commands.executeCommand('ncsMatterDocs.setupEnvironment');
+                    } else if (choice === 'Open Settings') {
+                        vscode.commands.executeCommand('ncsMatterDocs.openSettings');
+                    }
+                });
+            return;
+        }
+        vscode.window
+            .showErrorMessage(`Documentation build failed (${result.tool}, exit code ${result.code}).`, 'Show Output')
+            .then((choice) => {
+                if (choice) {
+                    this.output.show(true);
+                }
+            });
+    }
+
+    // ---- preview -------------------------------------------------------
+
+    pageUrlFor(page) {
+        return '/' + page.split('/').map(encodeURIComponent).join('/');
+    }
+
+    currentPage() {
+        return decodeURIComponent(this.panel.currentPath.split(/[?#]/)[0]).replace(/^\/+/, '') || 'index.html';
+    }
+
+    /** Navigates the preview to the page of `file` unless that page is already shown. */
+    showPageOf(file) {
+        if (!this.panel.visible || !file) {
+            return;
+        }
+        const pages = this.deps.index.pagesFor(file);
+        if (pages.length > 0 && !pages.includes(this.currentPage())) {
+            this.panel.navigate(this.pageUrlFor(pages[0]));
+        }
+    }
+
+    revealChangedPage(result) {
+        if (!this.settings.showChangedPage || result.mode === 'full' || result.changedSources.length === 0) {
+            return;
+        }
+        const target = result.changedSources.includes(result.lastChangedSource)
+            ? result.lastChangedSource
+            : result.changedSources[result.changedSources.length - 1];
+        this.showPageOf(target);
+    }
+
+    followEditor(editor) {
+        if (!this.settings?.previewFollowsEditor || editor?.document.uri.scheme !== 'file') {
+            return;
+        }
+        this.showPageOf(editor.document.uri.fsPath);
+    }
+
+    async openPreview() {
+        if (!this.settings) {
+            vscode.window.showWarningMessage('No Sphinx project (docs/conf.py) found in the workspace.');
+            return;
+        }
+        try {
+            if (!this.server.running) {
+                await this.server.start(this.settings.previewPort);
+            }
+        } catch (error) {
+            vscode.window.showErrorMessage(`Cannot start the preview server: ${error.message}`);
+            return;
+        }
+        const editor = vscode.window.activeTextEditor;
+        const pages = editor?.document.uri.scheme === 'file' ? this.deps.index.pagesFor(editor.document.uri.fsPath) : [];
+        const start = pages.length > 0 ? this.pageUrlFor(pages[0]) : '/index.html';
+        await this.panel.show(this.server.origin, start);
+        this.refreshUi();
+        if (!fs.existsSync(path.join(this.settings.outDir, 'index.html')) && this.controller.state !== 'building') {
+            this.controller.build('full');
+        }
+    }
+
+    onPanelMessage(msg) {
+        switch (msg.cmd) {
+            case 'rebuild':
+                return this.controller.build('incremental');
+            case 'full':
+                return this.controller.build('full');
+            case 'cancel':
+                return this.controller.cancel();
+            case 'setAuto':
+                return this.setAutoRebuild(Boolean(msg.value));
+            case 'openSource':
+                return this.openCurrentSource();
+            case 'openExternal':
+                return this.openInBrowser();
+            default:
+        }
+    }
+
+    openInBrowser() {
+        if (!this.server.running) {
+            return this.openPreview();
+        }
+        return vscode.env.openExternal(vscode.Uri.parse(this.server.origin + this.panel.currentPath));
+    }
+
+    async openCurrentSource() {
+        if (!this.settings) {
+            return;
+        }
+        const file = this.deps.index.sourceForPage(this.currentPage());
+        if (!file) {
+            vscode.window.showInformationMessage('No source file found for this page.');
+            return;
+        }
+        await vscode.window.showTextDocument(vscode.Uri.file(file), { viewColumn: vscode.ViewColumn.One });
+    }
+
+    // ---- UI ------------------------------------------------------------
+
+    refreshUi() {
+        const c = this.controller;
+        this.statusBar.update();
+        this.tree.refresh();
+        if (!this.settings) {
+            return;
+        }
+        let text;
+        if (c.state === 'building') {
+            text = `Building${c.progress ? `: ${c.progress.percent}% ${c.progress.phase}` : '...'}`;
+        } else if (c.state === 'failed') {
+            text = 'Build failed. See the Output panel.';
+        } else if (c.pending.size > 0) {
+            text = `${c.pending.size} change${c.pending.size === 1 ? '' : 's'} not built yet`;
+        } else if (c.lastResult?.ok) {
+            text = `Up to date (${c.lastResult.mode}, ${(c.lastResult.durationMs / 1000).toFixed(1)}s, ${c.lastResult.warnings} warnings)`;
+        } else {
+            text = 'Idle';
+        }
+        this.panel.postState({
+            state: c.state,
+            pending: c.pending.size,
+            auto: this.settings.autoRebuild,
+            text,
+        });
+    }
+
+    async setAutoRebuild(value) {
+        await updateSetting('autoRebuild', value);
+    }
+
+    async showMenu() {
+        const c = this.controller;
+        const auto = this.settings?.autoRebuild;
+        const entries = [
+            { label: '$(preview) Open preview', run: 'openPreview' },
+            { label: `$(sync) Rebuild changes${c.pending.size ? ` (${c.pending.size})` : ''}`, run: 'rebuildChanges' },
+            { label: '$(refresh) Full rebuild', run: 'rebuildAll' },
+            { label: auto ? '$(eye-closed) Turn auto-rebuild off' : '$(eye) Turn auto-rebuild on', run: 'toggleAutoRebuild' },
+            ...(c.state === 'building' ? [{ label: '$(debug-stop) Cancel build', run: 'cancelBuild' }] : []),
+            { label: '$(output) Show output', run: 'showOutput' },
+            { label: '$(tools) Set up Python environment', run: 'setupEnvironment' },
+            { label: '$(gear) Settings', run: 'openSettings' },
+        ];
+        const picked = await vscode.window.showQuickPick(entries, { placeHolder: 'NCS Matter Docs' });
+        if (picked) {
+            vscode.commands.executeCommand(`ncsMatterDocs.${picked.run}`);
+        }
+    }
+
+    async setupEnvironment() {
+        if (!this.settings) {
+            return;
+        }
+        const choice = await vscode.window.showInformationMessage(
+            `Create a virtual environment in ${path.join(this.settings.docsDir, '.venv')} and install requirements-doc.txt?`,
+            { modal: true },
+            'Create',
+        );
+        if (choice !== 'Create') {
+            return;
+        }
+        const win = process.platform === 'win32';
+        const terminal = vscode.window.createTerminal({ name: 'NCS Matter Docs setup', cwd: this.settings.docsDir });
+        terminal.show();
+        const pip = win ? '.venv\\Scripts\\python -m pip' : '.venv/bin/python -m pip';
+        terminal.sendText(`${win ? 'python' : 'python3'} -m venv .venv && ${pip} install -r requirements-doc.txt`);
+    }
+
+    registerCommands() {
+        const cmd = (name, fn) =>
+            this.context.subscriptions.push(vscode.commands.registerCommand(`ncsMatterDocs.${name}`, fn));
+        const needsProject = (fn) => () => {
+            if (!this.settings) {
+                vscode.window.showWarningMessage('No Sphinx project (docs/conf.py) found in the workspace.');
+                return undefined;
+            }
+            return fn();
+        };
+        cmd('openPreview', () => this.openPreview());
+        cmd('rebuildChanges', needsProject(() => this.controller.build('incremental')));
+        cmd('rebuildAll', needsProject(() => this.controller.build('full')));
+        cmd('toggleAutoRebuild', needsProject(() => this.setAutoRebuild(!this.settings.autoRebuild)));
+        cmd('enableAutoRebuild', () => this.setAutoRebuild(true));
+        cmd('disableAutoRebuild', () => this.setAutoRebuild(false));
+        cmd('cancelBuild', () => this.controller.cancel());
+        cmd('openInBrowser', () => this.openInBrowser());
+        cmd('openCurrentSource', () => this.openCurrentSource());
+        cmd('showOutput', () => this.output.show(true));
+        cmd('showMenu', () => this.showMenu());
+        cmd('setupEnvironment', () => this.setupEnvironment());
+        cmd('openSettings', () => vscode.commands.executeCommand('workbench.action.openSettings', SECTION));
+    }
+
+    dispose() {
+        this.controller.dispose();
+        this.server.stop();
+        this.panel.dispose();
+        this.disposeWatchers();
+        this.statusBar.dispose();
+        this.tree.dispose();
+        this.diagnostics.dispose();
+        this.output.dispose();
+    }
+}
+
+/** @param {vscode.ExtensionContext} context */
+function activate(context) {
+    registerHeadingTokens(context);
+    new DocsExtension(context).init();
+}
+
+function deactivate() {}
+
+module.exports = { activate, deactivate };
