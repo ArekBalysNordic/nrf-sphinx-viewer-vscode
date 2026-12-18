@@ -1,0 +1,15 @@
+# dependencies
+node_modules/
+
+# packaged extension (build with `npm run package`)
+*.vsix
+
+# logs and editor/OS noise
+npm-debug.log*
+.DS_Store
+*.swp
+*~
+
+# local VS Code state; the shared launch configuration stays tracked
+.vscode/*
+!.vscode/launch.json
