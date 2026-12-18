@@ -34,10 +34,13 @@ function findOnPath(exe, envPath, platform) {
 
 /**
  * Picks the command used to run Sphinx. Order: explicit setting, explicit
- * Python, virtual environments near the project, `sphinx-build` on PATH.
+ * Python, the active virtual environment, virtual environments near the
+ * project, `sphinx-build` on PATH, the interpreter configured for the Python
+ * extension.
  *
  * @param {{sphinxBuildPath: string, pythonPath: string, docsDir: string, repoRoot: string,
- *          platform?: string, envPath?: string}} opts
+ *          platform?: string, envPath?: string, virtualEnv?: string,
+ *          defaultInterpreter?: string}} opts
  * @returns {SphinxCommand}
  */
 function resolveSphinxCommand(opts) {
@@ -47,6 +50,13 @@ function resolveSphinxCommand(opts) {
     }
     if (opts.pythonPath) {
         return { command: opts.pythonPath, args: ['-m', 'sphinx'], source: 'setting ncsMatterDocs.pythonPath' };
+    }
+    const activeVenv = opts.virtualEnv ?? process.env.VIRTUAL_ENV;
+    if (activeVenv) {
+        const candidate = venvBin(activeVenv, 'sphinx-build', platform);
+        if (isFile(candidate)) {
+            return { command: candidate, args: [], source: `active virtual environment ${activeVenv}` };
+        }
     }
     const roots = [opts.docsDir, opts.repoRoot, path.dirname(opts.repoRoot)];
     for (const root of roots) {
@@ -60,6 +70,10 @@ function resolveSphinxCommand(opts) {
     const onPath = findOnPath('sphinx-build', opts.envPath ?? process.env.PATH, platform);
     if (onPath) {
         return { command: onPath, args: [], source: 'PATH' };
+    }
+    const interpreter = opts.defaultInterpreter;
+    if (interpreter && path.isAbsolute(interpreter) && isFile(interpreter)) {
+        return { command: interpreter, args: ['-m', 'sphinx'], source: 'setting python.defaultInterpreterPath' };
     }
     return {
         command: platform === 'win32' ? 'python' : 'python3',

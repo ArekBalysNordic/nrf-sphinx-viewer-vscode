@@ -16,9 +16,19 @@ const { resolveSphinxCommand, buildSphinxArgs, removeGeneratedDir } = require('.
 const { PreviewServer } = require('../src/core/previewServer');
 const { BuildController } = require('../src/core/controller');
 
+const tmpDirs = [];
+
 function tmpDir() {
-    return fs.mkdtempSync(path.join(os.tmpdir(), 'ncsdocs-'));
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ncsdocs-'));
+    tmpDirs.push(dir);
+    return dir;
 }
+
+test.after(() => {
+    for (const dir of tmpDirs) {
+        fs.rmSync(dir, { recursive: true, force: true });
+    }
+});
 
 function write(file, text = '') {
     fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -155,6 +165,20 @@ test('environment: command resolution order and args', () => {
     fs.rmSync(path.join(root, '.venv'), { recursive: true });
     fs.rmSync(path.join(docs, '.venv'), { recursive: true });
     assert.equal(resolveSphinxCommand({ ...base, envPath: pathDir }).source, 'PATH');
+
+    const active = path.join(root, 'active');
+    write(path.join(active, 'bin', 'sphinx-build'));
+    assert.equal(resolveSphinxCommand({ ...base, virtualEnv: active }).command, path.join(active, 'bin', 'sphinx-build'));
+    assert.match(resolveSphinxCommand({ ...base, virtualEnv: active }).source, /active virtual environment/);
+    assert.equal(
+        resolveSphinxCommand({ ...base, virtualEnv: path.join(root, 'nothing') }).source,
+        'fallback (python -m sphinx)',
+    );
+    const interpreter = path.join(root, 'py', 'python');
+    write(interpreter);
+    assert.deepEqual(resolveSphinxCommand({ ...base, defaultInterpreter: interpreter }).args, ['-m', 'sphinx']);
+    assert.equal(resolveSphinxCommand({ ...base, defaultInterpreter: interpreter }).command, interpreter);
+    assert.equal(resolveSphinxCommand({ ...base, defaultInterpreter: 'python' }).command, 'python3');
 
     assert.deepEqual(
         buildSphinxArgs({ docsDir: '/d', outDir: '/o', doctreeDir: '/t', full: false, jobs: 'auto', extraArgs: ['-W'] }),
@@ -418,4 +442,26 @@ test('controller: output lines produce progress and diagnostics', async () => {
     assert.deepEqual(progress, [50]);
     assert.equal(diagnostics.length, 1);
     assert.equal(controller.lastResult.warnings, 1);
+});
+
+test('controller: failure reports the missing module, the command used and the manual flag', async () => {
+    const { runner, controller } = makeController();
+    runner.nextCode = 2;
+    const origRun = runner.run.bind(runner);
+    runner.run = (o) => {
+        runner.emit('line', "Could not import extension sphinx_ncs_theme (exception: No module named 'sphinx_ncs_theme')");
+        return origRun(o);
+    };
+    const finished = new Promise((r) => controller.once('finished', r));
+    await controller.build('incremental', { manual: true });
+    const result = await finished;
+    assert.equal(result.ok, false);
+    assert.equal(result.manual, true);
+    assert.equal(result.missingModule, 'sphinx_ncs_theme');
+    assert.equal(result.sphinx.command, 'sphinx-build');
+    assert.equal(result.sphinx.source, 'test');
+
+    const second = new Promise((r) => controller.once('finished', r));
+    await controller.build('incremental');
+    assert.equal((await second).manual, false);
 });

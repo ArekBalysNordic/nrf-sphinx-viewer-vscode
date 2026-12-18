@@ -7,6 +7,8 @@ const { classify, compileGlobs } = require('./classify');
 const { buildSphinxArgs, removeGeneratedDir } = require('./environment');
 const { parseDiagnostic, parseProgress } = require('./sphinxOutput');
 
+const MISSING_MODULE_RE = /No module named '?"?([\w.]+)/;
+
 /**
  * @typedef {'incremental'|'full'} BuildMode
  * @typedef {{abs: string, rel: string, kind: 'source'|'touch'|'full', touch?: string,
@@ -43,6 +45,7 @@ class BuildController extends EventEmitter {
         this.currentMode = null;
         /** @type {BuildMode|null} */
         this.queuedMode = null;
+        this.queuedManual = false;
         this.restartForQueued = false;
         deps.runner.on('line', (line) => this._onLine(line));
     }
@@ -109,15 +112,17 @@ class BuildController extends EventEmitter {
      * replaces a running incremental build.
      * @param {BuildMode} mode
      */
-    async build(mode) {
+    async build(mode, { manual = false } = {}) {
         this.cancelScheduled();
         if (this.state === 'building') {
             if (mode === 'full' && this.currentMode !== 'full') {
                 this.queuedMode = 'full';
+                this.queuedManual = manual;
                 this.restartForQueued = true;
                 this.deps.runner.cancel();
             } else if (this.queuedMode !== 'full') {
                 this.queuedMode = mode;
+                this.queuedManual = manual;
             }
             return;
         }
@@ -139,7 +144,7 @@ class BuildController extends EventEmitter {
             this._setState('idle');
             const next = this.queuedMode ?? 'full';
             this.queuedMode = null;
-            return this.build(next);
+            return this.build(next, { manual: manual || this.queuedManual });
         }
         if (result.ok) {
             for (const [key, change] of this.pending) {
@@ -149,7 +154,7 @@ class BuildController extends EventEmitter {
             }
             this.emit('pending');
         }
-        this.lastResult = { ...result, mode: effective, finishedAt: Date.now() };
+        this.lastResult = { ...result, mode: effective, manual, finishedAt: Date.now() };
         this._setState(result.ok ? 'idle' : result.cancelled ? 'idle' : 'failed');
         this.emit('finished', {
             ...this.lastResult,
@@ -160,7 +165,7 @@ class BuildController extends EventEmitter {
         const queued = this.queuedMode;
         this.queuedMode = null;
         if (queued && !result.cancelled) {
-            return this.build(queued);
+            return this.build(queued, { manual: this.queuedManual });
         }
         if (result.ok && this.settings.autoRebuild && this.pending.size > 0) {
             this.scheduleAuto();
@@ -186,6 +191,8 @@ class BuildController extends EventEmitter {
         const started = Date.now();
         this.warnings = 0;
         this.errors = 0;
+        this.missingModule = null;
+        this.sphinxCommand = null;
         const full = mode === 'full';
         try {
             if (full && s.fullRebuildCleans) {
@@ -205,6 +212,7 @@ class BuildController extends EventEmitter {
                 }
             }
             const sphinx = this.deps.resolveSphinx();
+            this.sphinxCommand = sphinx;
             const args = [
                 ...sphinx.args,
                 ...buildSphinxArgs({
@@ -239,6 +247,8 @@ class BuildController extends EventEmitter {
             error: run.error,
             code: run.code,
             tool,
+            missingModule: this.missingModule,
+            sphinx: this.sphinxCommand,
             durationMs: Date.now() - started,
             warnings: this.warnings,
             errors: this.errors,
@@ -247,6 +257,10 @@ class BuildController extends EventEmitter {
 
     _onLine(line) {
         this.emit('output', line);
+        const missing = MISSING_MODULE_RE.exec(line);
+        if (missing && !this.missingModule) {
+            this.missingModule = missing[1];
+        }
         const progress = parseProgress(line);
         if (progress) {
             this.progress = progress;
