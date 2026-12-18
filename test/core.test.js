@@ -13,6 +13,7 @@ const { classify, compileGlobs, isIgnored } = require('../src/core/classify');
 const { IncludeIndex } = require('../src/core/includeIndex');
 const { parseDiagnostic, parseProgress } = require('../src/core/sphinxOutput');
 const { resolveSphinxCommand, buildSphinxArgs, removeGeneratedDir } = require('../src/core/environment');
+const vm = require('vm');
 const { PreviewServer } = require('../src/core/previewServer');
 const { BuildController } = require('../src/core/controller');
 
@@ -464,4 +465,61 @@ test('controller: failure reports the missing module, the command used and the m
     const second = new Promise((r) => controller.once('finished', r));
     await controller.build('incremental');
     assert.equal((await second).manual, false);
+});
+
+test('preview page script sends links to other sites to the parent frame and keeps local links', async () => {
+    const root = tmpDir();
+    write(path.join(root, 'index.html'), '<html><body>x</body></html>');
+    const server = new PreviewServer(() => root);
+    const port = await server.start(0);
+    let html;
+    try {
+        html = (await get(port, '/')).body;
+    } finally {
+        server.stop();
+    }
+    const script = /<script>([\s\S]*)<\/script>/.exec(html)[1];
+
+    const run = ({ embedded }) => {
+        const posted = [];
+        const listeners = {};
+        const win = {};
+        win.window = win;
+        win.parent = embedded ? { postMessage: (m) => posted.push(m) } : win;
+        win.postMessage = (m) => posted.push(m);
+        win.addEventListener = () => {};
+        win.location = { origin: 'http://127.0.0.1:5000', href: 'http://127.0.0.1:5000/a/b.html', pathname: '/a/b.html', hash: '' };
+        win.document = { addEventListener: (type, fn) => (listeners[type] = fn), createElement: () => ({ style: {} }), body: { appendChild() {} } };
+        win.EventSource = class { addEventListener() {} };
+        win.URL = URL;
+        vm.runInNewContext(script, win);
+        const click = (href, extra = {}) => {
+            const event = { target: { tagName: 'A', href, parentNode: null }, button: 0, defaultPrevented: false, prevented: false,
+                preventDefault() { this.prevented = true; }, ...extra };
+            listeners.click(event);
+            return event;
+        };
+        return { posted, click };
+    };
+
+    const page = run({ embedded: true });
+    const external = page.click('https://docs.nordicsemi.com/bundle/ncs-3.4.2/page/kconfig/index.html#!CONFIG_X');
+    assert.equal(external.prevented, true);
+    assert.deepEqual(JSON.parse(JSON.stringify(page.posted.at(-1))), {
+        source: 'ncs-matter-docs',
+        type: 'external',
+        href: 'https://docs.nordicsemi.com/bundle/ncs-3.4.2/page/kconfig/index.html#!CONFIG_X',
+    });
+    const before = page.posted.length;
+    assert.equal(page.click('http://127.0.0.1:5000/c.html#x').prevented, false);
+    assert.equal(page.click('javascript:void(0)').prevented, false);
+    assert.equal(page.click('https://example.com/', { button: 1 }).prevented, false);
+    assert.equal(page.click('https://example.com/', { defaultPrevented: true }).prevented, false);
+    assert.equal(page.posted.length, before);
+
+    const child = { tagName: 'SPAN', parentNode: { tagName: 'A', href: 'https://example.com/x', parentNode: null } };
+    assert.equal(page.click('', { target: child }).prevented, true);
+
+    const standalone = run({ embedded: false });
+    assert.equal(standalone.click('https://example.com/').prevented, false);
 });

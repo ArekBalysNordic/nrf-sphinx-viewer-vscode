@@ -55,6 +55,20 @@ const CLIENT_SCRIPT = `<script>(function () {
   es.addEventListener('failed', function () { show('Documentation build failed (see Output)', '#c62828'); });
   es.addEventListener('idle', hide);
   es.addEventListener('reload', function () { location.reload(); });
+  // Other sites cannot be shown inside the preview frame (it would stay blank),
+  // so the extension opens them in the system browser.
+  var embedded = window.parent !== window;
+  document.addEventListener('click', function (e) {
+    if (!embedded || e.defaultPrevented || e.button !== 0) { return; }
+    var el = e.target;
+    while (el && !(el.tagName === 'A' && typeof el.href === 'string')) { el = el.parentNode; }
+    if (!el) { return; }
+    var url;
+    try { url = new URL(el.href, location.href); } catch (err) { return; }
+    if (url.origin === location.origin || url.protocol === 'javascript:') { return; }
+    e.preventDefault();
+    parent.postMessage({ source: 'ncs-matter-docs', type: 'external', href: url.href }, '*');
+  }, true);
   window.addEventListener('hashchange', report);
   report();
 })();</script>`;
