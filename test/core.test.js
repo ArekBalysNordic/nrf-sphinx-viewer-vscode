@@ -592,3 +592,106 @@ test('controller: reset drops pending changes and ignores the result of a runnin
     await controller.build('incremental');
     assert.equal(controller.lastResult.ok, true);
 });
+
+test('managed environment: location, requirements, staleness and creation', async () => {
+    const { envDirFor, requirementsFile, isReady, isStale, createEnvironment, readMarker } = require('../src/core/managedEnv');
+    const { BuildRunner } = require('../src/core/buildRunner');
+    const storage = tmpDir();
+    const repoA = path.join(tmpDir(), 'ncs-zigbee');
+    const repoB = path.join(tmpDir(), 'ncs-zigbee');
+
+    const dirA = envDirFor(storage, repoA);
+    assert.ok(dirA.startsWith(path.join(storage, 'envs', 'ncs-zigbee-')));
+    assert.equal(dirA, envDirFor(storage, repoA), 'stable');
+    assert.notEqual(dirA, envDirFor(storage, repoB), 'same folder name, different path');
+
+    const docs = path.join(repoA, 'docs');
+    write(path.join(docs, 'requirements.txt'), 'sphinx\n');
+    assert.equal(requirementsFile(docs), path.join(docs, 'requirements.txt'));
+    write(path.join(docs, 'requirements-doc.txt'), 'sphinx\nbreathe\n');
+    assert.equal(requirementsFile(docs), path.join(docs, 'requirements-doc.txt'), 'requirements-doc.txt wins');
+    assert.equal(requirementsFile(path.join(repoA, 'nothing')), null);
+
+    // a fake "python" that creates a venv layout and pretends to install Sphinx
+    const fake = path.join(storage, 'fake-python');
+    fs.writeFileSync(
+        fake,
+        `#!/bin/sh
+case "$1 $2" in
+  "-m venv") mkdir -p "$3/bin"; cp "$0" "$3/bin/python"; echo "venv $3";;
+  "-m pip") mkdir -p "$(dirname "$0")"; printf '#!/bin/sh\\n' > "$(dirname "$0")/sphinx-build"; chmod +x "$(dirname "$0")/sphinx-build"; echo "pip $*";;
+esac
+`,
+        { mode: 0o755 },
+    );
+    const runner = new BuildRunner();
+    const lines = [];
+    const args = { storageRoot: storage, dir: dirA, docsDir: docs, basePython: fake, recreate: false, runner, log: (l) => lines.push(l) };
+
+    assert.equal(isReady(dirA), false);
+    const created = await createEnvironment(args);
+    assert.equal(created.ok, true, JSON.stringify(created));
+    assert.equal(isReady(dirA), true);
+    assert.equal(isStale(dirA, docs), false);
+    assert.ok(lines.some((l) => l.startsWith('$ ') && l.includes('-m venv')));
+    assert.ok(lines.some((l) => l.includes('pip install -r') && l.includes('requirements-doc.txt')));
+    assert.equal(readMarker(dirA).requirements, path.join(docs, 'requirements-doc.txt'));
+
+    fs.appendFileSync(path.join(docs, 'requirements-doc.txt'), 'sphinx-tabs\n');
+    assert.equal(isStale(dirA, docs), true, 'changed requirements are detected');
+
+    lines.length = 0;
+    fs.writeFileSync(path.join(dirA, 'leftover'), 'x');
+    await createEnvironment({ ...args, recreate: true });
+    assert.ok(!fs.existsSync(path.join(dirA, 'leftover')), 'reload starts from a clean directory');
+    assert.equal(isStale(dirA, docs), false);
+
+    assert.deepEqual(await createEnvironment({ ...args, docsDir: path.join(repoA, 'nothing') }), { ok: false, reason: 'no-requirements' });
+    assert.deepEqual(
+        await createEnvironment({ ...args, recreate: true, basePython: path.join(storage, 'missing-python') }),
+        { ok: false, reason: 'python-missing' },
+    );
+    fs.writeFileSync(path.join(storage, 'broken-python'), '#!/bin/sh\nexit 3\n', { mode: 0o755 });
+    assert.deepEqual(
+        await createEnvironment({ ...args, recreate: true, basePython: path.join(storage, 'broken-python') }),
+        { ok: false, reason: 'venv-failed', code: 3 },
+    );
+});
+
+test('environment lookup: managed environment comes after explicit settings and before the others', () => {
+    const root = tmpDir();
+    const docs = path.join(root, 'docs');
+    fs.mkdirSync(docs);
+    const managed = path.join(root, 'managed');
+    write(path.join(managed, 'bin', 'sphinx-build'));
+    write(path.join(docs, '.venv', 'bin', 'sphinx-build'));
+    const base = { sphinxBuildPath: '', pythonPath: '', docsDir: docs, repoRoot: root, platform: 'linux', envPath: '', managedEnvDir: managed };
+
+    const resolved = resolveSphinxCommand(base);
+    assert.equal(resolved.command, path.join(managed, 'bin', 'sphinx-build'));
+    assert.match(resolved.source, /^managed environment/);
+    assert.equal(resolved.found, true);
+    assert.equal(resolveSphinxCommand({ ...base, pythonPath: '/py' }).command, '/py');
+    assert.equal(resolveSphinxCommand({ ...base, managedEnvDir: path.join(root, 'absent') }).command, path.join(docs, '.venv', 'bin', 'sphinx-build'));
+    assert.equal(resolveSphinxCommand({ ...base, managedEnvDir: path.join(root, 'absent'), docsDir: root, repoRoot: path.join(root, 'x') }).found, false);
+});
+
+test('controller: builds requested while on hold run once after release', async () => {
+    const { docs, runner, controller } = makeController();
+    controller.hold = true;
+    controller.recordChange(path.join(docs, 'index.rst'), 'changed');
+    await controller.build('incremental');
+    await controller.build('full', { manual: true });
+    await controller.build('incremental');
+    assert.equal(runner.runs.length, 0);
+    assert.equal(controller.heldMode, 'full');
+
+    const finished = new Promise((r) => controller.once('finished', r));
+    controller.release();
+    const result = await finished;
+    assert.equal(controller.hold, false);
+    assert.equal(result.mode, 'full');
+    assert.equal(result.manual, true);
+    assert.equal(runner.runs.length, 1);
+    assert.equal(controller.release(), undefined, 'nothing held, nothing runs');
+});

@@ -48,6 +48,10 @@ class BuildController extends EventEmitter {
         this.queuedManual = false;
         this.restartForQueued = false;
         this.generation = 0;
+        /** While true, builds are collected and run by release(); used while the Python environment is installed. */
+        this.hold = false;
+        this.heldMode = null;
+        this.heldManual = false;
         deps.runner.on('line', (line) => this._onLine(line));
     }
 
@@ -107,6 +111,8 @@ class BuildController extends EventEmitter {
      */
     reset() {
         this.generation++;
+        this.heldMode = null;
+        this.heldManual = false;
         this.cancel();
         this.pending.clear();
         this.lastResult = null;
@@ -116,6 +122,16 @@ class BuildController extends EventEmitter {
         this.state = 'idle';
         this.emit('pending');
         this.emit('state', 'idle', null);
+    }
+
+    /** Ends the hold and runs the build that was requested during it, if any. */
+    release() {
+        this.hold = false;
+        const mode = this.heldMode;
+        const manual = this.heldManual;
+        this.heldMode = null;
+        this.heldManual = false;
+        return mode ? this.build(mode, { manual }) : undefined;
     }
 
     /** Stops the running build and drops queued builds. */
@@ -133,6 +149,11 @@ class BuildController extends EventEmitter {
      */
     async build(mode, { manual = false } = {}) {
         this.cancelScheduled();
+        if (this.hold) {
+            this.heldMode = this.heldMode === 'full' ? 'full' : mode;
+            this.heldManual = this.heldManual || manual;
+            return;
+        }
         if (this.state === 'building') {
             if (mode === 'full' && this.currentMode !== 'full') {
                 this.queuedMode = 'full';
