@@ -1,22 +1,19 @@
 # nRF Connect Add-on Docs Viewer
 
-VS Code extension (**nRF Connect Add-on Docs Viewer**, repository `nrf-sphinx-viewer-vscode`) that
-builds the Sphinx documentation of nRF Connect SDK add-ons such as
-[ncs-matter](https://github.com/nrfconnect/ncs-matter) and ncs-zigbee, shows it
-in a live preview tab and rebuilds it when source files change. It works with
-any Sphinx project that has a `docs/conf.py`. It also provides syntax
-highlighting for `.rst` files.
+VS Code extension **nRF Connect Add-on Docs Viewer** builds the Sphinx documentation of nRF Connect SDK add-ons such as
+It works with any Sphinx project that has a `docs/conf.py`. It also provides syntax highlighting for `.rst` files.
 
 Works in VS Code 1.85 or newer and in editors built on it, such as Cursor.
 
 ## Features
 
-- Switch between add-ons (`ncs-matter`, `ncs-zigbee`, ...) with one command.
+- Switch between nRF Connect add-ons with one button.
 - Preview tab with live reload, also available in the default browser.
 - Auto-rebuild on file changes, or manual **Rebuild changes** when it is off.
 - **Full rebuild** button (clean output, re-read all sources).
 - Switches the preview to the page of the file you edit.
 - Opens the source file of a page when you follow a link in the preview.
+- Installs and reuses a Python environment per add-on in the editor's extension storage, with a reload button.
 - Sphinx warnings and errors in the Problems panel.
 - reStructuredText highlighting with colors per construct and per heading level.
 
@@ -42,12 +39,15 @@ Cursor with one of these methods:
 
 Reload the window afterwards.
 
+A new icon appears on the left sidebar and you can pin it.
+
 ### Python environment
 
-The extension runs Sphinx, so the documentation requirements
-(`docs/requirements-doc.txt` of your project) must be installed. Run **nRF Add-on Docs:
-Set Up Python Environment** to create `docs/.venv`, or point the extension
-to your own environment (see [Python environment](#python-environment-lookup)).
+The extension runs Sphinx, which needs the documentation requirements of the
+project. You do not have to set anything up: when a project is selected and no
+Sphinx installation is found, the extension creates a Python environment for it
+and installs `docs/requirements-doc.txt` (or `docs/requirements.txt`). See
+[Python environment](#python-environment).
 
 ## Build the extension
 
@@ -96,9 +96,9 @@ After you choose a project the extension watches only that project, opens its
 preview and runs an incremental build to catch up with changes made while it
 was not watched. The choice is remembered per workspace. The build directory
 comes from `BUILDDIR` in the project's `docs/Makefile` (for example `build` in
-`ncs-door-lock-app`), unless `ncsMatterDocs.buildDir` is set. Python
-environments are looked up per project, so run **Set Up Python Environment**
-once for every add-on that has no environment yet.
+`ncs-door-lock-app`), unless `ncsMatterDocs.buildDir` is set. Every project
+has its own Python environment, which is installed when the project is first
+selected.
 
 ## Use
 
@@ -148,27 +148,47 @@ your default browser instead (only `http`, `https` and `mailto` links).
 
 The preview is served from `127.0.0.1` only.
 
-### Python environment lookup
+## Python environment
+
+Each project gets its own virtual environment in the extension storage folder
+that the editor keeps for this extension (`globalStorage`), for example
+`~/.config/Cursor/User/globalStorage/<extension id>/envs/<project>-<hash>` in
+Cursor and `~/.config/Code/User/globalStorage/...` in VS Code. Nothing is
+written into the project folder.
+
+- **Selecting a project** installs the environment if it does not exist and no
+  Sphinx is found by the lookup below. An existing environment is reused.
+  The progress is shown in a notification and in the output channel, and builds
+  that are requested meanwhile start when the installation ends.
+- **Reload Environment** (button in the preview toolbar, icon in the sidebar
+  view, command palette) deletes the environment and installs it again. Use it
+  after changing `requirements-doc.txt`; the extension also offers it when it
+  notices that the file changed since the installation.
+- **Set Up Python Environment** installs the environment on demand when
+  `autoSetupEnvironment` is off.
+- Settings: `ncsMatterDocs.autoSetupEnvironment` (default on),
+  `ncsMatterDocs.basePython` (interpreter used to create the environment,
+  default `python3`).
 
 The Sphinx command is chosen in this order:
 
 1. `ncsMatterDocs.sphinxBuildPath`
 2. `ncsMatterDocs.pythonPath` (runs `python -m sphinx`)
-3. The active virtual environment (`VIRTUAL_ENV`, set when VS Code is started from an activated shell)
-4. `.venv` or `venv` in `docs/`, the workspace folder, or its parent folder
-5. `sphinx-build` on `PATH`
-6. `python.defaultInterpreterPath` of the Python extension, as `python -m sphinx`
-7. `python3 -m sphinx`
+3. The environment managed by the extension
+4. The active virtual environment (`VIRTUAL_ENV`, set when the editor is started from an activated shell)
+5. `.venv` or `venv` in `docs/`, the project folder, or its parent folder
+6. `sphinx-build` on `PATH`
+7. `python.defaultInterpreterPath` of the Python extension, as `python -m sphinx`
+8. `python3 -m sphinx`
 
-The output channel prints the command that was used.
+If something from 1 to 6 is found, no environment is installed automatically. The
+output channel prints the command that was used.
 
 If a build fails because Sphinx or one of its extensions (for example
 `sphinx_ncs_theme`) is not installed, the error message names the missing
-module and the command that was used. **Set Up Environment** runs
-`python3 -m venv .venv` and `pip install -r requirements-doc.txt` in `docs/` as
-a VS Code task and starts a full rebuild when it succeeds. Every failed build
-that you start yourself (button or command) shows its error; automatic rebuilds
-show only the first failure until a build succeeds.
+module and the command that was used, and offers **Set Up Environment**. Every
+failed build that you start yourself (button or command) shows its error;
+automatic rebuilds show only the first failure until a build succeeds.
 
 ## Syntax highlighting for `.rst`
 
