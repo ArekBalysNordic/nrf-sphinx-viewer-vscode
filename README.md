@@ -15,6 +15,7 @@ Works in VS Code 1.85 or newer and in editors built on it, such as Cursor.
 - Auto-rebuild on file changes, or manual **Rebuild changes** when it is off.
 - **Full rebuild** button (clean output, re-read all sources).
 - Switches the preview to the page of the file you edit.
+- Opens the source file of a page when you follow a link in the preview.
 - Sphinx warnings and errors in the Problems panel.
 - reStructuredText highlighting with colors per construct and per heading level.
 
@@ -115,6 +116,10 @@ successful build. Build output goes to the `NCS Matter Docs` output channel.
   directives.
 - Switching to a source file in the editor shows its page
   (`ncsMatterDocs.previewFollowsEditor`).
+- Following a link in the preview opens the source file of the new page in the
+  editor, without taking focus from the preview
+  (`ncsMatterDocs.openSourceOnNavigate`). Pages that the extension showed by
+  itself, anchors and reloads do not open files.
 
 The preview is served from `127.0.0.1` only.
 
