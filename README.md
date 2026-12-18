@@ -1,0 +1,179 @@
+# nrf-sphinx-viewer-vscode
+
+VS Code extension (**NCS Matter Docs**) that builds a Sphinx documentation
+project, shows it in a live preview tab and rebuilds it when source files
+change. It is made for the Sphinx docs of the
+[Matter add-on for nRF Connect SDK](https://github.com/nrfconnect/ncs-matter)
+(`docs/conf.py`) but works with any Sphinx project that has the same layout.
+It also provides syntax highlighting for `.rst` files.
+
+Works in VS Code 1.85 or newer and in editors built on it, such as Cursor.
+
+## Features
+
+- Preview tab with live reload, also available in the default browser.
+- Auto-rebuild on file changes, or manual **Rebuild changes** when it is off.
+- **Full rebuild** button (clean output, re-read all sources).
+- Switches the preview to the page of the file you edit.
+- Sphinx warnings and errors in the Problems panel.
+- reStructuredText highlighting with colors per construct and per heading level.
+
+## Install
+
+### From a `.vsix` file
+
+Get `ncs-matter-docs-<version>.vsix` from the
+[releases](https://github.com/ArekBalysNordic/nrf-sphinx-viewer-vscode/releases)
+or [build it yourself](#build-the-extension), then install it:
+
+```bash
+code --install-extension ncs-matter-docs-0.1.0.vsix      # VS Code
+cursor --install-extension ncs-matter-docs-0.1.0.vsix    # Cursor
+```
+
+Alternatively open the Extensions view, choose `…` and **Install from VSIX…**.
+Reload the window afterwards.
+
+### Python environment
+
+The extension runs Sphinx, so the documentation requirements
+(`docs/requirements-doc.txt` of your project) must be installed. Run **NCS Matter
+Docs: Set Up Python Environment** to create `docs/.venv`, or point the extension
+to your own environment (see [Python environment](#python-environment-lookup)).
+
+## Build the extension
+
+Requires Node.js 18 or newer.
+
+```bash
+npm ci               # installs @vscode/vsce, the packaging tool
+npm test             # unit tests, no VS Code needed
+npm run package      # creates ncs-matter-docs-<version>.vsix
+```
+
+Share the resulting `.vsix` file; the recipient installs it as described above.
+`npm run package:install` builds the file and installs it into VS Code.
+
+To publish a release, push a tag such as `v0.1.0`. The
+[workflow](.github/workflows/build.yml) runs the tests, builds the `.vsix` and
+attaches it to a GitHub release. Pushes and pull requests build the file as a
+workflow artifact. Remember to increase `version` in `package.json` first.
+
+## Development
+
+Open this folder in VS Code and press `F5` (**Run Extension**). In the new
+window open a folder that contains `docs/conf.py`.
+
+| Path | Content |
+| --- | --- |
+| `extension.js` | Activation, commands, wiring of the parts below |
+| `src/core/` | Logic without a `vscode` dependency: build controller, process runner, preview server, include index, file classification |
+| `src/*.js` | VS Code UI: settings, status bar, sidebar tree, preview panel, semantic tokens |
+| `syntaxes/`, `language-configuration.json` | reStructuredText grammar and editor behavior |
+| `test/` | `node --test` suites; `extension.test.js` loads the extension against a fake `vscode` API |
+
+## Use
+
+| Action | Where |
+| --- | --- |
+| Open the preview | Editor title button on `.rst` files, activity bar view, status bar menu, or command `NCS Matter Docs: Open Preview` |
+| **Rebuild Changes** (incremental) | Preview toolbar, activity bar view, status bar (`Rebuild (N)`, shown when auto-rebuild is off), command palette |
+| **Full Rebuild** (clean, re-read everything) | Preview toolbar, activity bar view, status bar `$(refresh)`, command palette |
+| Auto-rebuild on/off | Checkbox in the preview toolbar, eye icon in the activity bar view, setting `ncsMatterDocs.autoRebuild` |
+
+The activity bar view (book icon) lists the files changed since the last
+successful build. Build output goes to the `NCS Matter Docs` output channel.
+
+### How rebuilding works
+
+- File changes on disk (saves, `git checkout`, external edits) are collected.
+  With auto-rebuild on, a build starts `ncsMatterDocs.autoRebuildDelay` ms after
+  the last change. With it off, the changes stay pending until you press
+  **Rebuild Changes**.
+- An incremental build runs `sphinx-build` with the same build directory as
+  `make html`, so Sphinx re-reads only changed sources and everything that
+  includes them (a typical one-file change takes about two seconds).
+- Sphinx does not know about files that the project's own extensions read, such
+  as `sample.yaml` and `Kconfig`. When one of them changes, the extension bumps
+  the modification time of the sibling `README.rst` so that Sphinx re-reads it.
+- Changes to Sphinx extensions (`docs/_extensions`), `west.yml`, or unknown file
+  types inside `docs/` (`.py`, `.yaml`, `.json`) upgrade the next rebuild to a
+  full one.
+- A full rebuild deletes the HTML output and the doctrees, then runs
+  `sphinx-build -E -a`. It can also run Doxygen first
+  (`ncsMatterDocs.runDoxygenOnFullRebuild`).
+- After a rebuild the preview reloads. If the changed file belongs to another
+  page than the one displayed, the preview switches to that page
+  (`ncsMatterDocs.showChangedPage`). Sources that live outside `docs/`, such as
+  sample READMEs, are mapped to their pages by following `.. include::`
+  directives.
+- Switching to a source file in the editor shows its page
+  (`ncsMatterDocs.previewFollowsEditor`).
+
+The preview is served from `127.0.0.1` only.
+
+### Python environment lookup
+
+The Sphinx command is chosen in this order:
+
+1. `ncsMatterDocs.sphinxBuildPath`
+2. `ncsMatterDocs.pythonPath` (runs `python -m sphinx`)
+3. `.venv` or `venv` in `docs/`, the workspace folder, or its parent folder
+4. `sphinx-build` on `PATH` (so starting VS Code from an activated shell works)
+5. `python3 -m sphinx`
+
+The output channel prints the command that was used.
+
+## Syntax highlighting for `.rst`
+
+The extension registers the `restructuredtext` language with its own grammar
+and default colors, applied to `.rst` files only:
+
+- directives (`.. note::`), roles (`:ref:`, `:kconfig:option:`), inline
+  literals, bold/italic, links, substitutions, targets, fields and options
+  each get their own color;
+- `.. code-block:: c|cpp|python|bash|yaml|json|cmake|...` bodies are highlighted
+  as that language;
+- section titles are colored by level (the first underline style in the file is
+  level 1, and so on) through semantic highlighting, which the extension turns
+  on for `.rst` files;
+- the include files `docs/includes/**/*.txt`, `docs/links.txt` and
+  `docs/shortcuts.txt` are treated as reStructuredText.
+
+To change a color, add a rule to your own settings, for example:
+
+```json
+"[restructuredtext]": {
+  "editor.tokenColorCustomizations": {
+    "textMateRules": [{ "scope": "keyword.control.directive.rst", "settings": { "foreground": "#ff8800" } }]
+  },
+  "editor.semanticTokenColorCustomizations": { "rules": { "rstHeading1": "#ff8800" } }
+}
+```
+
+If another reStructuredText extension is installed, both grammars compete for
+the same language id; disable one of them.
+
+## Settings
+
+All settings are under `ncsMatterDocs.*`; see the Settings UI for descriptions.
+The most useful ones:
+
+| Setting | Default | Purpose |
+| --- | --- | --- |
+| `autoRebuild` | `true` | Rebuild automatically on changes |
+| `autoRebuildDelay` | `1000` | Debounce in ms |
+| `watchPatterns` | docs, sample READMEs, `sample.yaml`, `Kconfig`, `west.yml` | What marks the docs as outdated |
+| `fullRebuildTriggers` | `west.yml`, `docs/_extensions/**` | Changes that require a full rebuild |
+| `extraArgs` | `[]` | For example `["-W", "--keep-going"]` |
+| `jobs` | `auto` | `sphinx-build -j` |
+
+Recommended workspace setting, so VS Code does not watch the generated HTML:
+
+```json
+"files.watcherExclude": { "**/_build_*/**": true }
+```
+
+## License
+
+Apache License 2.0, see [LICENSE](LICENSE).
