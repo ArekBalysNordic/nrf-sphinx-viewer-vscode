@@ -1,0 +1,421 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const http = require('http');
+const { EventEmitter } = require('events');
+
+const { globToRegExp } = require('../src/core/glob');
+const { classify, compileGlobs, isIgnored } = require('../src/core/classify');
+const { IncludeIndex } = require('../src/core/includeIndex');
+const { parseDiagnostic, parseProgress } = require('../src/core/sphinxOutput');
+const { resolveSphinxCommand, buildSphinxArgs, removeGeneratedDir } = require('../src/core/environment');
+const { PreviewServer } = require('../src/core/previewServer');
+const { BuildController } = require('../src/core/controller');
+
+function tmpDir() {
+    return fs.mkdtempSync(path.join(os.tmpdir(), 'ncsdocs-'));
+}
+
+function write(file, text = '') {
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, text);
+}
+
+test('glob: **, *, ?, braces', () => {
+    assert.ok(globToRegExp('docs/**').test('docs/a/b.rst'));
+    assert.ok(!globToRegExp('docs/**').test('other/a.rst'));
+    assert.ok(globToRegExp('samples/**/*.rst').test('samples/light_bulb/README.rst'));
+    assert.ok(globToRegExp('samples/**/*.rst').test('samples/README.rst'));
+    assert.ok(!globToRegExp('samples/**/*.rst').test('samples/a/b.txt'));
+    assert.ok(globToRegExp('**/*.{rst,md}').test('x/y.md'));
+    assert.ok(globToRegExp('a?c').test('abc'));
+    assert.ok(globToRegExp('west.yml').test('west.yml'));
+    assert.ok(!globToRegExp('west.yml').test('westxyml'));
+});
+
+const ctx = (exists = () => false) => ({
+    docsRel: 'docs',
+    fullTriggers: compileGlobs(['west.yml', 'docs/_extensions/**']),
+    exists,
+});
+
+test('classify: ignored paths', () => {
+    for (const p of [
+        'docs/_build_sphinx/html/index.html',
+        'samples/a/build/zephyr/x.rst',
+        'samples/a/build_nrf/x.rst',
+        'docs/.venv/lib/x.rst',
+        '.git/HEAD',
+        'docs/.#index.rst',
+        'docs/index.rst~',
+        'docs/.index.rst.swp',
+    ]) {
+        assert.ok(isIgnored(p), p);
+        assert.equal(classify(p, ctx()), null, p);
+    }
+    assert.ok(!isIgnored('docs/building_and_running/x.rst'));
+});
+
+test('classify: kinds', () => {
+    assert.deepEqual(classify('docs/index.rst', ctx()), { kind: 'source' });
+    assert.deepEqual(classify('docs/images/a.png', ctx()), { kind: 'source' });
+    assert.deepEqual(classify('samples/x/README.rst', ctx()), { kind: 'source' });
+    assert.deepEqual(classify('docs/_extensions/a.py', ctx()), { kind: 'full' });
+    assert.deepEqual(classify('west.yml', ctx()), { kind: 'full' });
+    assert.deepEqual(classify('docs/conf.py', ctx()), { kind: 'full' });
+    assert.deepEqual(classify('docs/tags.yml', ctx()), { kind: 'full' });
+    assert.deepEqual(
+        classify('samples/x/sample.yaml', ctx((r) => r === 'samples/x/README.rst')),
+        { kind: 'touch', touch: 'samples/x/README.rst' },
+    );
+    assert.deepEqual(classify('subsys/y/Kconfig', ctx()), { kind: 'full' });
+});
+
+test('include index: wrapper pages, chains and source lookup', () => {
+    const root = tmpDir();
+    const docs = path.join(root, 'docs');
+    write(path.join(docs, 'index.rst'), 'Index\n=====\n');
+    write(
+        path.join(docs, 'samples', 'a', 'README.rst'),
+        '.. _label:\n\n.. include:: ../../../samples/a/README.rst\n',
+    );
+    write(path.join(root, 'samples', 'a', 'README.rst'), 'A\n=\n\n.. include:: /includes/common.txt\n');
+    write(path.join(docs, 'includes', 'common.txt'), 'common\n');
+    write(path.join(docs, 'other.rst'), 'Other\n\n.. include:: /includes/common.txt\n');
+
+    const index = new IncludeIndex(docs);
+    assert.deepEqual(index.pagesFor(path.join(docs, 'index.rst')), ['index.html']);
+    assert.deepEqual(index.pagesFor(path.join(root, 'samples', 'a', 'README.rst')), ['samples/a/README.html']);
+    assert.deepEqual(
+        index.pagesFor(path.join(docs, 'includes', 'common.txt')).sort(),
+        ['other.html', 'samples/a/README.html'],
+    );
+    assert.deepEqual(index.pagesFor(path.join(root, 'nothing.rst')), []);
+    assert.equal(index.sourceForPage('samples/a/README.html#top'), path.join(root, 'samples', 'a', 'README.rst'));
+    assert.equal(index.sourceForPage('index.html'), path.join(docs, 'index.rst'));
+    assert.equal(index.sourceForPage('missing.html'), null);
+    assert.equal(index.sourceForPage('_static/x.css'), null);
+});
+
+test('include index: real ncs-matter docs tree', { skip: !fs.existsSync(path.resolve(__dirname, '../../../docs/conf.py')) }, () => {
+    const repo = path.resolve(__dirname, '../../..');
+    const index = new IncludeIndex(path.join(repo, 'docs'));
+    const readme = path.join(repo, 'samples', 'light_bulb', 'README.rst');
+    assert.deepEqual(index.pagesFor(readme), ['samples/light_bulb/README.html']);
+    assert.equal(index.sourceForPage('samples/light_bulb/README.html'), readme);
+    assert.deepEqual(index.pagesFor(path.join(repo, 'docs', 'index.rst')), ['index.html']);
+});
+
+test('sphinx output parsing', () => {
+    assert.deepEqual(parseDiagnostic('/a/b.rst:12: WARNING: Unknown target name: "x"', '/cwd'), {
+        file: '/a/b.rst',
+        line: 11,
+        severity: 'warning',
+        message: 'Unknown target name: "x"',
+    });
+    assert.deepEqual(parseDiagnostic('rel/b.rst: ERROR: boom', '/cwd'), {
+        file: '/cwd/rel/b.rst',
+        line: 0,
+        severity: 'error',
+        message: 'boom',
+    });
+    assert.equal(parseDiagnostic('reading sources... [ 10%] foo', '/cwd'), null);
+    assert.deepEqual(parseProgress('reading sources... [ 10%] samples/foo/README'), {
+        percent: 10,
+        detail: 'samples/foo/README',
+        phase: 'reading sources',
+    });
+    assert.deepEqual(parseProgress('writing output... [100%] index'), { percent: 100, detail: 'index', phase: 'writing output' });
+    assert.equal(parseProgress('build succeeded.'), null);
+});
+
+test('environment: command resolution order and args', () => {
+    const root = tmpDir();
+    const docs = path.join(root, 'docs');
+    fs.mkdirSync(docs);
+    const base = { sphinxBuildPath: '', pythonPath: '', docsDir: docs, repoRoot: root, platform: 'linux', envPath: '' };
+
+    assert.equal(resolveSphinxCommand({ ...base, sphinxBuildPath: '/x/sphinx-build' }).command, '/x/sphinx-build');
+    assert.deepEqual(resolveSphinxCommand({ ...base, pythonPath: '/py' }).args, ['-m', 'sphinx']);
+    assert.deepEqual(resolveSphinxCommand(base).args, ['-m', 'sphinx']);
+
+    const bin = path.join(root, '.venv', 'bin', 'sphinx-build');
+    write(bin);
+    assert.equal(resolveSphinxCommand(base).command, bin);
+    const nearer = path.join(docs, '.venv', 'bin', 'sphinx-build');
+    write(nearer);
+    assert.equal(resolveSphinxCommand(base).command, nearer);
+
+    const pathDir = path.join(root, 'p');
+    write(path.join(pathDir, 'sphinx-build'));
+    fs.rmSync(path.join(root, '.venv'), { recursive: true });
+    fs.rmSync(path.join(docs, '.venv'), { recursive: true });
+    assert.equal(resolveSphinxCommand({ ...base, envPath: pathDir }).source, 'PATH');
+
+    assert.deepEqual(
+        buildSphinxArgs({ docsDir: '/d', outDir: '/o', doctreeDir: '/t', full: false, jobs: 'auto', extraArgs: ['-W'] }),
+        ['-b', 'html', '-d', '/t', '-j', 'auto', '-W', '/d', '/o'],
+    );
+    assert.deepEqual(
+        buildSphinxArgs({ docsDir: '/d', outDir: '/o', doctreeDir: '/t', full: true, jobs: '', extraArgs: [] }),
+        ['-b', 'html', '-d', '/t', '-E', '-a', '/d', '/o'],
+    );
+});
+
+test('environment: removeGeneratedDir refuses paths outside the root', () => {
+    const root = tmpDir();
+    const inside = path.join(root, 'docs', '_build');
+    write(path.join(inside, 'x'));
+    assert.equal(removeGeneratedDir(root, root), false);
+    assert.equal(removeGeneratedDir(path.dirname(root), root), false);
+    assert.ok(fs.existsSync(root));
+    assert.equal(removeGeneratedDir(inside, root), true);
+    assert.ok(!fs.existsSync(inside));
+});
+
+function get(port, urlPath) {
+    return new Promise((resolve, reject) => {
+        http.get({ host: '127.0.0.1', port, path: urlPath }, (res) => {
+            let body = '';
+            res.on('data', (d) => (body += d));
+            res.on('end', () => resolve({ status: res.statusCode, headers: res.headers, body }));
+        }).on('error', reject);
+    });
+}
+
+test('preview server: serving, script injection, traversal, events', async () => {
+    const root = tmpDir();
+    const html = path.join(root, 'html');
+    write(path.join(html, 'index.html'), '<html><body>hi</body></html>');
+    write(path.join(html, 'sub', 'index.html'), '<html><body>sub</body></html>');
+    write(path.join(html, '_static', 'a.css'), 'a{}');
+    write(path.join(root, 'secret.txt'), 'secret');
+
+    const server = new PreviewServer(() => html);
+    const port = await server.start(0);
+    try {
+        const index = await get(port, '/');
+        assert.equal(index.status, 200);
+        assert.match(index.body, /hi<script>/);
+        assert.match(index.body, /EventSource/);
+        assert.equal((await get(port, '/sub/')).status, 200);
+        const css = await get(port, '/_static/a.css');
+        assert.equal(css.headers['content-type'], 'text/css; charset=utf-8');
+        assert.equal(css.body, 'a{}');
+        const missing = await get(port, '/nope.html');
+        assert.equal(missing.status, 404);
+        assert.match(missing.body, /EventSource/);
+        const traversal = await get(port, '/..%2Fsecret.txt');
+        assert.notEqual(traversal.body, 'secret');
+        const traversal2 = await get(port, '/%2e%2e/secret.txt');
+        assert.notEqual(traversal2.body, 'secret');
+
+        const events = await new Promise((resolve) => {
+            http.get({ host: '127.0.0.1', port, path: '/__ncs_docs/events' }, (res) => {
+                let data = '';
+                res.on('data', (d) => {
+                    data += d;
+                    if (data.includes('event: idle') && !data.includes('event: reload')) {
+                        server.broadcast('reload');
+                    }
+                    if (data.includes('event: reload')) {
+                        res.destroy();
+                        resolve(data);
+                    }
+                });
+            });
+        });
+        assert.match(events, /event: idle/);
+        assert.match(events, /event: reload/);
+    } finally {
+        server.stop();
+    }
+});
+
+class FakeRunner extends EventEmitter {
+    constructor() {
+        super();
+        this.runs = [];
+        this.pendingResolvers = [];
+        this.autoFinish = true;
+        this.nextCode = 0;
+    }
+
+    run(o) {
+        this.runs.push(o);
+        return new Promise((resolve) => {
+            const done = () => resolve({ code: this.nextCode, cancelled: this.cancelledFlag === true });
+            this.cancelledFlag = false;
+            if (this.autoFinish) {
+                setImmediate(done);
+            } else {
+                this.pendingResolvers.push(done);
+            }
+        });
+    }
+
+    cancel() {
+        this.cancelledFlag = true;
+        this.pendingResolvers.splice(0).forEach((r) => r());
+    }
+}
+
+function makeController(overrides = {}) {
+    const root = tmpDir();
+    const docs = path.join(root, 'docs');
+    write(path.join(docs, 'index.rst'), 'x');
+    write(path.join(root, 'samples', 'a', 'README.rst'), 'x');
+    write(path.join(root, 'samples', 'a', 'sample.yaml'), 'x');
+    const settings = {
+        repoRoot: root,
+        docsDir: docs,
+        outDir: path.join(docs, '_build_sphinx', 'html'),
+        doctreeDir: path.join(docs, '_build_sphinx', 'doctrees'),
+        autoRebuild: false,
+        autoRebuildDelay: 20,
+        jobs: 'auto',
+        extraArgs: [],
+        env: {},
+        fullRebuildTriggers: ['docs/_extensions/**'],
+        fullRebuildCleans: false,
+        runDoxygenOnFullRebuild: false,
+        doxygenPath: 'doxygen',
+        ...overrides,
+    };
+    const runner = new FakeRunner();
+    const controller = new BuildController({
+        getSettings: () => settings,
+        runner,
+        resolveSphinx: () => ({ command: 'sphinx-build', args: [], source: 'test' }),
+        index: new IncludeIndex(docs),
+    });
+    return { root, docs, settings, runner, controller };
+}
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+test('controller: manual mode collects changes and rebuilds on request', async () => {
+    const { docs, runner, controller } = makeController();
+    controller.recordChange(path.join(docs, 'index.rst'), 'changed');
+    controller.recordChange(path.join(docs, 'index.rst'), 'changed');
+    controller.recordChange(path.join(docs, '_build_sphinx', 'html', 'x.rst'), 'changed');
+    assert.equal(controller.pending.size, 1);
+    await sleep(60);
+    assert.equal(runner.runs.length, 0, 'no automatic build when auto-rebuild is off');
+
+    const finished = new Promise((r) => controller.once('finished', r));
+    await controller.build('incremental');
+    const result = await finished;
+    assert.ok(result.ok);
+    assert.equal(result.mode, 'incremental');
+    assert.deepEqual(result.changedSources, [path.join(docs, 'index.rst')]);
+    assert.equal(controller.pending.size, 0);
+    assert.ok(!runner.runs[0].args.includes('-E'));
+});
+
+test('controller: auto mode debounces into one incremental build', async () => {
+    const { docs, runner, controller } = makeController({ autoRebuild: true });
+    for (let i = 0; i < 5; i++) {
+        controller.recordChange(path.join(docs, 'index.rst'), 'changed');
+        await sleep(5);
+    }
+    await sleep(120);
+    assert.equal(runner.runs.length, 1);
+    assert.equal(controller.pending.size, 0);
+    assert.equal(controller.state, 'idle');
+});
+
+test('controller: change during a build triggers a follow-up build', async () => {
+    const { docs, runner, controller } = makeController({ autoRebuild: true });
+    runner.autoFinish = false;
+    controller.recordChange(path.join(docs, 'index.rst'), 'changed');
+    await sleep(60);
+    assert.equal(controller.state, 'building');
+    controller.recordChange(path.join(docs, 'other.rst'), 'changed');
+    runner.pendingResolvers.splice(0).forEach((r) => r());
+    runner.autoFinish = true;
+    await sleep(120);
+    assert.equal(runner.runs.length, 2);
+    assert.equal(controller.pending.size, 0);
+});
+
+test('controller: extension changes upgrade the rebuild to a full one', async () => {
+    const { docs, runner, controller } = makeController();
+    controller.recordChange(path.join(docs, '_extensions', 'x.py'), 'changed');
+    assert.ok(controller.fullNeeded);
+    await controller.build('incremental');
+    assert.ok(runner.runs[0].args.includes('-E'));
+    assert.ok(runner.runs[0].args.includes('-a'));
+    assert.ok(!controller.fullNeeded);
+});
+
+test('controller: untracked sample files bump the README mtime', async () => {
+    const { root, runner, controller } = makeController();
+    const readme = path.join(root, 'samples', 'a', 'README.rst');
+    fs.utimesSync(readme, new Date(2000, 0, 1), new Date(2000, 0, 1));
+    controller.recordChange(path.join(root, 'samples', 'a', 'sample.yaml'), 'changed');
+    assert.equal(controller.pending.values().next().value.kind, 'touch');
+    await controller.build('incremental');
+    assert.ok(fs.statSync(readme).mtimeMs > Date.now() - 10000);
+    assert.equal(runner.runs.length, 1);
+});
+
+test('controller: failed build keeps pending changes and reports the failure', async () => {
+    const { docs, runner, controller } = makeController();
+    runner.nextCode = 2;
+    controller.recordChange(path.join(docs, 'index.rst'), 'changed');
+    const finished = new Promise((r) => controller.once('finished', r));
+    await controller.build('incremental');
+    const result = await finished;
+    assert.equal(result.ok, false);
+    assert.equal(result.code, 2);
+    assert.equal(controller.state, 'failed');
+    assert.equal(controller.pending.size, 1);
+});
+
+test('controller: full rebuild requested while building replaces the running build', async () => {
+    const { docs, runner, controller } = makeController();
+    runner.autoFinish = false;
+    controller.recordChange(path.join(docs, 'index.rst'), 'changed');
+    controller.build('incremental');
+    await sleep(20);
+    assert.equal(controller.state, 'building');
+    controller.build('full');
+    await sleep(20);
+    assert.equal(runner.runs.length, 2);
+    assert.ok(runner.runs[1].args.includes('-E'));
+    runner.pendingResolvers.splice(0).forEach((r) => r());
+    await sleep(20);
+    assert.equal(controller.state, 'idle');
+    assert.equal(controller.pending.size, 0);
+});
+
+test('controller: output lines produce progress and diagnostics', async () => {
+    const { docs, runner, controller } = makeController();
+    const diagnostics = [];
+    const progress = [];
+    controller.on('diagnostic', (d) => diagnostics.push(d));
+    controller.on('state', (_s, p) => p && progress.push(p.percent));
+    const origRun = runner.run.bind(runner);
+    runner.run = (o) => {
+        const p = origRun(o);
+        setImmediate(() => {
+            runner.emit('line', 'reading sources... [ 50%] index');
+            runner.emit('line', `${path.join(docs, 'index.rst')}:3: WARNING: bad`);
+        });
+        return p;
+    };
+    runner.autoFinish = false;
+    const done = controller.build('incremental');
+    await sleep(20);
+    runner.pendingResolvers.splice(0).forEach((r) => r());
+    await done;
+    await sleep(10);
+    assert.deepEqual(progress, [50]);
+    assert.equal(diagnostics.length, 1);
+    assert.equal(controller.lastResult.warnings, 1);
+});
