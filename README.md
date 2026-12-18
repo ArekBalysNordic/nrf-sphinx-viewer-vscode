@@ -22,13 +22,13 @@ Works in VS Code 1.85 or newer and in editors built on it, such as Cursor.
 
 ### From a `.vsix` file
 
-Get `ncs-matter-docs-<version>.vsix` from the
+Get `nrf-sphinx-viewer-vscode-<version>.vsix` from the
 [releases](https://github.com/ArekBalysNordic/nrf-sphinx-viewer-vscode/releases)
 or [build it yourself](#build-the-extension), then install it:
 
 ```bash
-code --install-extension ncs-matter-docs-0.1.0.vsix      # VS Code
-cursor --install-extension ncs-matter-docs-0.1.0.vsix    # Cursor
+code --install-extension nrf-sphinx-viewer-vscode-0.1.0.vsix      # VS Code
+cursor --install-extension nrf-sphinx-viewer-vscode-0.1.0.vsix    # Cursor
 ```
 
 Alternatively open the Extensions view, choose `…` and **Install from VSIX…**.
@@ -48,11 +48,11 @@ Requires Node.js 18 or newer.
 ```bash
 npm ci               # installs @vscode/vsce, the packaging tool
 npm test             # unit tests, no VS Code needed
-npm run package      # creates ncs-matter-docs-<version>.vsix
+npm run package      # creates nrf-sphinx-viewer-vscode-<version>.vsix
 ```
 
 Share the resulting `.vsix` file; the recipient installs it as described above.
-`npm run package:install` builds the file and installs it into VS Code.
+`npm run package:install` builds the file and installs it into VS Code; use `npm run package:install -- cursor` for Cursor.
 
 To publish a release, push a tag such as `v0.1.0`. The
 [workflow](.github/workflows/build.yml) runs the tests, builds the `.vsix` and

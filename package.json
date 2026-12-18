@@ -19,8 +19,8 @@
   "main": "./extension.js",
   "scripts": {
     "test": "node --test \"test/*.test.js\"",
-    "package": "vsce package",
-    "package:install": "npm run package && code --install-extension ncs-matter-docs-0.1.0.vsix"
+    "package": "node scripts/package.js",
+    "package:install": "npm run package && node scripts/install.js"
   },
   "contributes": {
     "viewsContainers": {
