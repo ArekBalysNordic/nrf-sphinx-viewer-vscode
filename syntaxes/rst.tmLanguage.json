@@ -1,0 +1,742 @@
+{
+  "$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
+  "name": "reStructuredText",
+  "scopeName": "text.rst.ncs",
+  "patterns": [
+    {
+      "include": "#code-block-0"
+    },
+    {
+      "include": "#code-block-1"
+    },
+    {
+      "include": "#code-block-2"
+    },
+    {
+      "include": "#code-block-3"
+    },
+    {
+      "include": "#code-block-4"
+    },
+    {
+      "include": "#code-block-5"
+    },
+    {
+      "include": "#code-block-6"
+    },
+    {
+      "include": "#code-block-7"
+    },
+    {
+      "include": "#code-block-8"
+    },
+    {
+      "include": "#code-block-9"
+    },
+    {
+      "include": "#code-block-10"
+    },
+    {
+      "include": "#code-block-11"
+    },
+    {
+      "include": "#code-block-12"
+    },
+    {
+      "include": "#code-block-plain"
+    },
+    {
+      "include": "#directive"
+    },
+    {
+      "include": "#target"
+    },
+    {
+      "include": "#substitution-definition"
+    },
+    {
+      "include": "#footnote-definition"
+    },
+    {
+      "include": "#comment"
+    },
+    {
+      "include": "#heading-adornment"
+    },
+    {
+      "include": "#table-border"
+    },
+    {
+      "include": "#literal-block"
+    },
+    {
+      "include": "#field"
+    },
+    {
+      "include": "#list-marker"
+    },
+    {
+      "include": "#inline"
+    }
+  ],
+  "repository": {
+    "code-block-plain": {
+      "name": "meta.directive.code-block.rst",
+      "begin": "^(\\s*)(\\.\\.)\\s+(code-block|sourcecode|code|parsed-literal)(::)(.*)$",
+      "beginCaptures": {
+        "2": {
+          "name": "punctuation.definition.directive.rst"
+        },
+        "3": {
+          "name": "keyword.control.directive.rst"
+        },
+        "4": {
+          "name": "punctuation.definition.directive.rst"
+        },
+        "5": {
+          "name": "constant.language.code-language.rst"
+        }
+      },
+      "end": "^(?!\\s*$)(?!\\1[ \\t])",
+      "contentName": "markup.raw.block.rst",
+      "patterns": [
+        {
+          "include": "#directive-option"
+        }
+      ]
+    },
+    "directive-option": {
+      "match": "^(\\s+)(:)([\\w-]+)(:)(.*)$",
+      "captures": {
+        "2": {
+          "name": "punctuation.definition.field.rst"
+        },
+        "3": {
+          "name": "entity.other.attribute-name.option.rst"
+        },
+        "4": {
+          "name": "punctuation.definition.field.rst"
+        },
+        "5": {
+          "name": "string.unquoted.option-value.rst"
+        }
+      }
+    },
+    "directive": {
+      "match": "^(\\s*)(\\.\\.)\\s+([A-Za-z][\\w+.:-]*)(::)(?:\\s+(.*))?$",
+      "name": "meta.directive.rst",
+      "captures": {
+        "2": {
+          "name": "punctuation.definition.directive.rst"
+        },
+        "3": {
+          "name": "keyword.control.directive.rst"
+        },
+        "4": {
+          "name": "punctuation.definition.directive.rst"
+        },
+        "5": {
+          "name": "string.unquoted.directive-argument.rst",
+          "patterns": [
+            {
+              "include": "#inline"
+            }
+          ]
+        }
+      }
+    },
+    "target": {
+      "match": "^(\\s*)(\\.\\.)\\s+(_)(`[^`]+`|(?:\\\\:|[^:])+)(:)(?:\\s+(.*))?$",
+      "name": "meta.target.rst",
+      "captures": {
+        "2": {
+          "name": "punctuation.definition.directive.rst"
+        },
+        "3": {
+          "name": "punctuation.definition.label.rst"
+        },
+        "4": {
+          "name": "entity.name.label.rst"
+        },
+        "5": {
+          "name": "punctuation.definition.label.rst"
+        },
+        "6": {
+          "name": "markup.underline.link.rst"
+        }
+      }
+    },
+    "substitution-definition": {
+      "match": "^(\\s*)(\\.\\.)\\s+(\\|[^|]+\\|)\\s+([A-Za-z][\\w+.:-]*)(::)(?:\\s+(.*))?$",
+      "name": "meta.substitution-definition.rst",
+      "captures": {
+        "2": {
+          "name": "punctuation.definition.directive.rst"
+        },
+        "3": {
+          "name": "variable.other.substitution.rst"
+        },
+        "4": {
+          "name": "keyword.control.directive.rst"
+        },
+        "5": {
+          "name": "punctuation.definition.directive.rst"
+        },
+        "6": {
+          "name": "string.unquoted.directive-argument.rst",
+          "patterns": [
+            {
+              "include": "#inline"
+            }
+          ]
+        }
+      }
+    },
+    "footnote-definition": {
+      "match": "^(\\s*)(\\.\\.)\\s+(\\[[\\w#*.-]+\\])(?=\\s|$)",
+      "captures": {
+        "2": {
+          "name": "punctuation.definition.directive.rst"
+        },
+        "3": {
+          "name": "entity.name.label.footnote.rst"
+        }
+      }
+    },
+    "comment": {
+      "begin": "^(\\s*)(\\.\\.)(?:\\s+|$)",
+      "end": "^(?!\\s*$)(?!\\1[ \\t])",
+      "name": "comment.block.rst",
+      "beginCaptures": {
+        "2": {
+          "name": "punctuation.definition.comment.rst"
+        }
+      }
+    },
+    "heading-adornment": {
+      "match": "^([=\\-`:'\"~^_*+#<>.!$%&(),/;?@\\[\\\\\\]{|}])\\1{2,}[ \\t]*$",
+      "name": "markup.heading.adornment.rst"
+    },
+    "table-border": {
+      "match": "^\\s*(?:\\+[-=+]+\\+|=+(?:[ \\t]+=+)+)[ \\t]*$",
+      "name": "punctuation.definition.table.rst"
+    },
+    "literal-block": {
+      "begin": "^([ \\t]*)(?!\\.\\.)(.*?)(::)[ \\t]*$",
+      "end": "^(?!\\s*$)(?!\\1[ \\t]+\\S)",
+      "beginCaptures": {
+        "2": {
+          "patterns": [
+            {
+              "include": "#inline"
+            }
+          ]
+        },
+        "3": {
+          "name": "punctuation.definition.literal-block.rst"
+        }
+      },
+      "contentName": "markup.raw.block.rst"
+    },
+    "field": {
+      "match": "^(\\s*)(:)(?=\\S)([^:\\n`]+?)(:)(?=\\s|$)",
+      "captures": {
+        "2": {
+          "name": "punctuation.definition.field.rst"
+        },
+        "3": {
+          "name": "entity.other.attribute-name.field.rst"
+        },
+        "4": {
+          "name": "punctuation.definition.field.rst"
+        }
+      }
+    },
+    "list-marker": {
+      "match": "^(\\s*)([-*+•]|\\(?(?:\\d+|#)[.)])(?=\\s+\\S)",
+      "captures": {
+        "2": {
+          "name": "punctuation.definition.list.begin.rst"
+        }
+      }
+    },
+    "inline": {
+      "patterns": [
+        {
+          "match": "(:)([\\w+.:-]+)(:)(`)([^`]+)(`)",
+          "name": "meta.role.rst",
+          "captures": {
+            "1": {
+              "name": "punctuation.definition.role.rst"
+            },
+            "2": {
+              "name": "entity.name.function.role.rst"
+            },
+            "3": {
+              "name": "punctuation.definition.role.rst"
+            },
+            "4": {
+              "name": "punctuation.definition.role.rst"
+            },
+            "5": {
+              "name": "string.other.role-content.rst",
+              "patterns": [
+                {
+                  "match": "(?:^|(?<=\\s))(<)([^<>]+)(>)$",
+                  "captures": {
+                    "1": {
+                      "name": "punctuation.definition.link.rst"
+                    },
+                    "2": {
+                      "name": "markup.underline.link.rst"
+                    },
+                    "3": {
+                      "name": "punctuation.definition.link.rst"
+                    }
+                  }
+                }
+              ]
+            },
+            "6": {
+              "name": "punctuation.definition.role.rst"
+            }
+          }
+        },
+        {
+          "match": "(``)(.+?)(``)",
+          "name": "markup.raw.inline.rst",
+          "captures": {
+            "1": {
+              "name": "punctuation.definition.raw.rst"
+            },
+            "3": {
+              "name": "punctuation.definition.raw.rst"
+            }
+          }
+        },
+        {
+          "match": "(\\*\\*)(?=\\S)(.+?)(?<=\\S)(\\*\\*)",
+          "name": "markup.bold.rst"
+        },
+        {
+          "match": "(?<![\\w*])\\*(?![\\s*])[^*\\n]*?(?<![\\s*])\\*(?![\\w*])",
+          "name": "markup.italic.rst"
+        },
+        {
+          "match": "(`)([^`]+?)(`)(__?)",
+          "name": "meta.hyperlink.rst",
+          "captures": {
+            "1": {
+              "name": "punctuation.definition.link.rst"
+            },
+            "2": {
+              "name": "string.other.link-text.rst",
+              "patterns": [
+                {
+                  "match": "(<)([^<>]+)(>)$",
+                  "captures": {
+                    "1": {
+                      "name": "punctuation.definition.link.rst"
+                    },
+                    "2": {
+                      "name": "markup.underline.link.rst"
+                    },
+                    "3": {
+                      "name": "punctuation.definition.link.rst"
+                    }
+                  }
+                }
+              ]
+            },
+            "3": {
+              "name": "punctuation.definition.link.rst"
+            },
+            "4": {
+              "name": "punctuation.definition.link.rst"
+            }
+          }
+        },
+        {
+          "match": "(`)([^`\\n]+)(`)",
+          "name": "string.other.interpreted.rst"
+        },
+        {
+          "match": "\\|(?=\\S)[^|\\n]*?(?<=\\S)\\|_{0,2}",
+          "name": "variable.other.substitution.rst"
+        },
+        {
+          "match": "\\[[\\w#*.-]+\\]_(?!\\w)",
+          "name": "entity.name.label.footnote.rst"
+        },
+        {
+          "match": "\\bhttps?://[^\\s<>\"')\\]]+",
+          "name": "markup.underline.link.rst"
+        }
+      ]
+    },
+    "code-block-0": {
+      "name": "meta.directive.code-block.rst",
+      "begin": "(?i)^(\\s*)(\\.\\.)\\s+(code-block|sourcecode|code)(::)[ \\t]*(c)[ \\t]*$",
+      "beginCaptures": {
+        "2": {
+          "name": "punctuation.definition.directive.rst"
+        },
+        "3": {
+          "name": "keyword.control.directive.rst"
+        },
+        "4": {
+          "name": "punctuation.definition.directive.rst"
+        },
+        "5": {
+          "name": "constant.language.code-language.rst"
+        }
+      },
+      "end": "^(?!\\s*$)(?!\\1[ \\t])",
+      "contentName": "meta.embedded.block.c",
+      "patterns": [
+        {
+          "include": "#directive-option"
+        },
+        {
+          "include": "source.c"
+        }
+      ]
+    },
+    "code-block-1": {
+      "name": "meta.directive.code-block.rst",
+      "begin": "(?i)^(\\s*)(\\.\\.)\\s+(code-block|sourcecode|code)(::)[ \\t]*(cpp|c\\+\\+)[ \\t]*$",
+      "beginCaptures": {
+        "2": {
+          "name": "punctuation.definition.directive.rst"
+        },
+        "3": {
+          "name": "keyword.control.directive.rst"
+        },
+        "4": {
+          "name": "punctuation.definition.directive.rst"
+        },
+        "5": {
+          "name": "constant.language.code-language.rst"
+        }
+      },
+      "end": "^(?!\\s*$)(?!\\1[ \\t])",
+      "contentName": "meta.embedded.block.cpp",
+      "patterns": [
+        {
+          "include": "#directive-option"
+        },
+        {
+          "include": "source.cpp"
+        }
+      ]
+    },
+    "code-block-2": {
+      "name": "meta.directive.code-block.rst",
+      "begin": "(?i)^(\\s*)(\\.\\.)\\s+(code-block|sourcecode|code)(::)[ \\t]*(python|python3|py)[ \\t]*$",
+      "beginCaptures": {
+        "2": {
+          "name": "punctuation.definition.directive.rst"
+        },
+        "3": {
+          "name": "keyword.control.directive.rst"
+        },
+        "4": {
+          "name": "punctuation.definition.directive.rst"
+        },
+        "5": {
+          "name": "constant.language.code-language.rst"
+        }
+      },
+      "end": "^(?!\\s*$)(?!\\1[ \\t])",
+      "contentName": "meta.embedded.block.python",
+      "patterns": [
+        {
+          "include": "#directive-option"
+        },
+        {
+          "include": "source.python"
+        }
+      ]
+    },
+    "code-block-3": {
+      "name": "meta.directive.code-block.rst",
+      "begin": "(?i)^(\\s*)(\\.\\.)\\s+(code-block|sourcecode|code)(::)[ \\t]*(bash|sh|shell|shell-session|console|text-shell)[ \\t]*$",
+      "beginCaptures": {
+        "2": {
+          "name": "punctuation.definition.directive.rst"
+        },
+        "3": {
+          "name": "keyword.control.directive.rst"
+        },
+        "4": {
+          "name": "punctuation.definition.directive.rst"
+        },
+        "5": {
+          "name": "constant.language.code-language.rst"
+        }
+      },
+      "end": "^(?!\\s*$)(?!\\1[ \\t])",
+      "contentName": "meta.embedded.block.shellscript",
+      "patterns": [
+        {
+          "include": "#directive-option"
+        },
+        {
+          "include": "source.shell"
+        }
+      ]
+    },
+    "code-block-4": {
+      "name": "meta.directive.code-block.rst",
+      "begin": "(?i)^(\\s*)(\\.\\.)\\s+(code-block|sourcecode|code)(::)[ \\t]*(yaml|yml)[ \\t]*$",
+      "beginCaptures": {
+        "2": {
+          "name": "punctuation.definition.directive.rst"
+        },
+        "3": {
+          "name": "keyword.control.directive.rst"
+        },
+        "4": {
+          "name": "punctuation.definition.directive.rst"
+        },
+        "5": {
+          "name": "constant.language.code-language.rst"
+        }
+      },
+      "end": "^(?!\\s*$)(?!\\1[ \\t])",
+      "contentName": "meta.embedded.block.yaml",
+      "patterns": [
+        {
+          "include": "#directive-option"
+        },
+        {
+          "include": "source.yaml"
+        }
+      ]
+    },
+    "code-block-5": {
+      "name": "meta.directive.code-block.rst",
+      "begin": "(?i)^(\\s*)(\\.\\.)\\s+(code-block|sourcecode|code)(::)[ \\t]*(json)[ \\t]*$",
+      "beginCaptures": {
+        "2": {
+          "name": "punctuation.definition.directive.rst"
+        },
+        "3": {
+          "name": "keyword.control.directive.rst"
+        },
+        "4": {
+          "name": "punctuation.definition.directive.rst"
+        },
+        "5": {
+          "name": "constant.language.code-language.rst"
+        }
+      },
+      "end": "^(?!\\s*$)(?!\\1[ \\t])",
+      "contentName": "meta.embedded.block.json",
+      "patterns": [
+        {
+          "include": "#directive-option"
+        },
+        {
+          "include": "source.json"
+        }
+      ]
+    },
+    "code-block-6": {
+      "name": "meta.directive.code-block.rst",
+      "begin": "(?i)^(\\s*)(\\.\\.)\\s+(code-block|sourcecode|code)(::)[ \\t]*(cmake)[ \\t]*$",
+      "beginCaptures": {
+        "2": {
+          "name": "punctuation.definition.directive.rst"
+        },
+        "3": {
+          "name": "keyword.control.directive.rst"
+        },
+        "4": {
+          "name": "punctuation.definition.directive.rst"
+        },
+        "5": {
+          "name": "constant.language.code-language.rst"
+        }
+      },
+      "end": "^(?!\\s*$)(?!\\1[ \\t])",
+      "contentName": "meta.embedded.block.cmake",
+      "patterns": [
+        {
+          "include": "#directive-option"
+        },
+        {
+          "include": "source.cmake"
+        }
+      ]
+    },
+    "code-block-7": {
+      "name": "meta.directive.code-block.rst",
+      "begin": "(?i)^(\\s*)(\\.\\.)\\s+(code-block|sourcecode|code)(::)[ \\t]*(javascript|js)[ \\t]*$",
+      "beginCaptures": {
+        "2": {
+          "name": "punctuation.definition.directive.rst"
+        },
+        "3": {
+          "name": "keyword.control.directive.rst"
+        },
+        "4": {
+          "name": "punctuation.definition.directive.rst"
+        },
+        "5": {
+          "name": "constant.language.code-language.rst"
+        }
+      },
+      "end": "^(?!\\s*$)(?!\\1[ \\t])",
+      "contentName": "meta.embedded.block.javascript",
+      "patterns": [
+        {
+          "include": "#directive-option"
+        },
+        {
+          "include": "source.js"
+        }
+      ]
+    },
+    "code-block-8": {
+      "name": "meta.directive.code-block.rst",
+      "begin": "(?i)^(\\s*)(\\.\\.)\\s+(code-block|sourcecode|code)(::)[ \\t]*(xml)[ \\t]*$",
+      "beginCaptures": {
+        "2": {
+          "name": "punctuation.definition.directive.rst"
+        },
+        "3": {
+          "name": "keyword.control.directive.rst"
+        },
+        "4": {
+          "name": "punctuation.definition.directive.rst"
+        },
+        "5": {
+          "name": "constant.language.code-language.rst"
+        }
+      },
+      "end": "^(?!\\s*$)(?!\\1[ \\t])",
+      "contentName": "meta.embedded.block.xml",
+      "patterns": [
+        {
+          "include": "#directive-option"
+        },
+        {
+          "include": "text.xml"
+        }
+      ]
+    },
+    "code-block-9": {
+      "name": "meta.directive.code-block.rst",
+      "begin": "(?i)^(\\s*)(\\.\\.)\\s+(code-block|sourcecode|code)(::)[ \\t]*(html)[ \\t]*$",
+      "beginCaptures": {
+        "2": {
+          "name": "punctuation.definition.directive.rst"
+        },
+        "3": {
+          "name": "keyword.control.directive.rst"
+        },
+        "4": {
+          "name": "punctuation.definition.directive.rst"
+        },
+        "5": {
+          "name": "constant.language.code-language.rst"
+        }
+      },
+      "end": "^(?!\\s*$)(?!\\1[ \\t])",
+      "contentName": "meta.embedded.block.html",
+      "patterns": [
+        {
+          "include": "#directive-option"
+        },
+        {
+          "include": "text.html.basic"
+        }
+      ]
+    },
+    "code-block-10": {
+      "name": "meta.directive.code-block.rst",
+      "begin": "(?i)^(\\s*)(\\.\\.)\\s+(code-block|sourcecode|code)(::)[ \\t]*(ini|cfg|kconfig|conf)[ \\t]*$",
+      "beginCaptures": {
+        "2": {
+          "name": "punctuation.definition.directive.rst"
+        },
+        "3": {
+          "name": "keyword.control.directive.rst"
+        },
+        "4": {
+          "name": "punctuation.definition.directive.rst"
+        },
+        "5": {
+          "name": "constant.language.code-language.rst"
+        }
+      },
+      "end": "^(?!\\s*$)(?!\\1[ \\t])",
+      "contentName": "meta.embedded.block.ini",
+      "patterns": [
+        {
+          "include": "#directive-option"
+        },
+        {
+          "include": "source.ini"
+        }
+      ]
+    },
+    "code-block-11": {
+      "name": "meta.directive.code-block.rst",
+      "begin": "(?i)^(\\s*)(\\.\\.)\\s+(code-block|sourcecode|code)(::)[ \\t]*(diff)[ \\t]*$",
+      "beginCaptures": {
+        "2": {
+          "name": "punctuation.definition.directive.rst"
+        },
+        "3": {
+          "name": "keyword.control.directive.rst"
+        },
+        "4": {
+          "name": "punctuation.definition.directive.rst"
+        },
+        "5": {
+          "name": "constant.language.code-language.rst"
+        }
+      },
+      "end": "^(?!\\s*$)(?!\\1[ \\t])",
+      "contentName": "meta.embedded.block.diff",
+      "patterns": [
+        {
+          "include": "#directive-option"
+        },
+        {
+          "include": "source.diff"
+        }
+      ]
+    },
+    "code-block-12": {
+      "name": "meta.directive.code-block.rst",
+      "begin": "(?i)^(\\s*)(\\.\\.)\\s+(code-block|sourcecode|code)(::)[ \\t]*(rst|rest)[ \\t]*$",
+      "beginCaptures": {
+        "2": {
+          "name": "punctuation.definition.directive.rst"
+        },
+        "3": {
+          "name": "keyword.control.directive.rst"
+        },
+        "4": {
+          "name": "punctuation.definition.directive.rst"
+        },
+        "5": {
+          "name": "constant.language.code-language.rst"
+        }
+      },
+      "end": "^(?!\\s*$)(?!\\1[ \\t])",
+      "contentName": "meta.embedded.block.restructuredtext",
+      "patterns": [
+        {
+          "include": "#directive-option"
+        },
+        {
+          "include": "text.rst.ncs"
+        }
+      ]
+    }
+  }
+}
