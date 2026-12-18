@@ -53,6 +53,7 @@ function readSettings(project) {
         previewPort: c.get('previewPort', 0),
         previewFollowsEditor: c.get('previewFollowsEditor', true),
         showChangedPage: c.get('showChangedPage', true),
+        openSourceOnNavigate: c.get('openSourceOnNavigate', true),
         autoOpenPreview: c.get('autoOpenPreview', false),
         clearOutputOnBuild: c.get('clearOutputOnBuild', true),
     };

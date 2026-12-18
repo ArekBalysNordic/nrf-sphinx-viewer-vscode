@@ -30,6 +30,8 @@ class DocsExtension {
         this.buildDiagnostics = new Map();
         this.lastBroadcast = '';
         this.failureNotified = false;
+        /** Page the preview shows because of the extension or the last sync with the editor. */
+        this.syncedPage = '';
 
         this.runner = new BuildRunner();
         this.deps = {
@@ -258,7 +260,29 @@ class DocsExtension {
         }
         const pages = this.deps.index.pagesFor(file);
         if (pages.length > 0 && !pages.includes(this.currentPage())) {
+            this.syncedPage = pages[0];
             this.panel.navigate(this.pageUrlFor(pages[0]));
+        }
+    }
+
+    /**
+     * The user followed a link in the preview: show the source of the new page.
+     * Pages that the extension navigated to itself are skipped, so the editor
+     * does not jump away from the file being edited.
+     */
+    onPreviewLocation(href) {
+        const page = decodeURIComponent(href.split(/[?#]/)[0]).replace(/^\/+/, '') || 'index.html';
+        if (page === this.syncedPage) {
+            return;
+        }
+        this.syncedPage = page;
+        if (!this.settings?.openSourceOnNavigate) {
+            return;
+        }
+        const file = this.deps.index.sourceForPage(page);
+        if (file) {
+            const column = vscode.window.visibleTextEditors?.[0]?.viewColumn ?? vscode.ViewColumn.One;
+            vscode.window.showTextDocument(vscode.Uri.file(file), { viewColumn: column, preserveFocus: true, preview: true });
         }
     }
 
@@ -295,6 +319,7 @@ class DocsExtension {
         const editor = vscode.window.activeTextEditor;
         const pages = editor?.document.uri.scheme === 'file' ? this.deps.index.pagesFor(editor.document.uri.fsPath) : [];
         const start = pages.length > 0 ? this.pageUrlFor(pages[0]) : '/index.html';
+        this.syncedPage = pages[0] ?? 'index.html';
         await this.panel.show(this.server.origin, start);
         this.refreshUi();
         if (!fs.existsSync(path.join(this.settings.outDir, 'index.html')) && this.controller.state !== 'building') {
@@ -312,6 +337,8 @@ class DocsExtension {
                 return this.controller.cancel();
             case 'setAuto':
                 return this.setAutoRebuild(Boolean(msg.value));
+            case 'location':
+                return this.onPreviewLocation(msg.path);
             case 'openSource':
                 return this.openCurrentSource();
             case 'openExternal':

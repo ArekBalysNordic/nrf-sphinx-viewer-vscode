@@ -32,7 +32,7 @@ test.after(() => {
 function makeVscode(workspaceRoot) {
     const registered = new Map();
     const settings = new Map();
-    const created = { statusBar: [], watchers: [], panels: [], contexts: new Map(), treeProviders: new Map() };
+    const created = { statusBar: [], watchers: [], panels: [], shown: [], contexts: new Map(), treeProviders: new Map() };
     const noop = () => {};
     const disposable = { dispose: noop };
     const event = () => disposable;
@@ -105,14 +105,22 @@ function makeVscode(workspaceRoot) {
             registerTreeDataProvider: (id, provider) => { created.treeProviders.set(id, provider); return disposable; },
             createWebviewPanel: () => {
                 const panel = {
-                    webview: { cspSource: 'csp', html: '', postMessage: async () => true, onDidReceiveMessage: event },
+                    posted: [],
+                    webview: {
+                        cspSource: 'csp',
+                        html: '',
+                        postMessage: async (m) => { panel.posted.push(m); return true; },
+                        onDidReceiveMessage: (fn) => { panel.receive = fn; return disposable; },
+                    },
                     onDidDispose: event, reveal: noop, dispose: noop,
                 };
                 created.panels.push(panel);
                 return panel;
             },
-            onDidChangeActiveTextEditor: event,
+            onDidChangeActiveTextEditor: (fn) => { created.editorChanged = fn; return disposable; },
             activeTextEditor: undefined,
+            visibleTextEditors: [],
+            showTextDocument: async (uri, options) => { created.shown.push({ file: uri.fsPath, options }); },
             showQuickPick: async () => undefined,
             showWarningMessage: async () => undefined,
             showErrorMessage: async () => undefined,
@@ -240,6 +248,58 @@ test('every failed manual rebuild shows an error that names the missing module a
         assert.match(message, /fake-sphinx-build \(setting ncsMatterDocs\.sphinxBuildPath\)/);
         assert.deepEqual(actions, ['Set Up Environment', 'Open Settings', 'Show Output']);
     }
+    for (const d of context.subscriptions) {
+        d.dispose?.();
+    }
+});
+
+test('following a link in the preview opens the source of that page, extension navigation does not', async () => {
+    const root = tmpDir();
+    const docs = path.join(root, 'docs');
+    fs.mkdirSync(path.join(docs, 'guide'), { recursive: true });
+    fs.writeFileSync(path.join(docs, 'conf.py'), '');
+    fs.writeFileSync(path.join(docs, 'index.rst'), 'Index\n=====\n');
+    fs.writeFileSync(path.join(docs, 'guide', 'usage.rst'), 'Usage\n=====\n');
+    fs.writeFileSync(path.join(docs, 'other.rst'), 'Other\n=====\n');
+
+    const { vscode, registered, created, settings } = makeVscode(root);
+    settings.set('sphinxBuildPath', '/bin/true');
+    const extension = load(vscode);
+    const context = { subscriptions: [], extensionPath: __dirname };
+    extension.activate(context);
+    await registered.get('ncsMatterDocs.openPreview')();
+    const panel = created.panels[0];
+
+    // the initial page and reloads of it do not open anything
+    panel.receive({ cmd: 'location', path: '/index.html' });
+    assert.equal(created.shown.length, 0);
+
+    panel.receive({ cmd: 'location', path: '/guide/usage.html#install' });
+    assert.equal(created.shown.length, 1);
+    assert.equal(created.shown[0].file, path.join(docs, 'guide', 'usage.rst'));
+    assert.equal(created.shown[0].options.preserveFocus, true);
+
+    // anchor changes and reloads of the same page are ignored
+    panel.receive({ cmd: 'location', path: '/guide/usage.html#other' });
+    panel.receive({ cmd: 'location', path: '/guide/usage.html' });
+    assert.equal(created.shown.length, 1);
+
+    // pages without a source (generated index) are ignored
+    panel.receive({ cmd: 'location', path: '/genindex.html' });
+    assert.equal(created.shown.length, 1);
+
+    // the editor drives the preview: the resulting location report must not open a file again
+    created.editorChanged({ document: { uri: { scheme: 'file', fsPath: path.join(docs, 'other.rst') } } });
+    assert.ok(panel.posted.some((m) => m.type === 'navigate' && m.url.endsWith('/other.html')));
+    panel.receive({ cmd: 'location', path: '/other.html' });
+    assert.equal(created.shown.length, 1);
+
+    // switched off
+    settings.set('openSourceOnNavigate', false);
+    context.subscriptions.find((d) => d.reconfigure)?.reconfigure();
+    panel.receive({ cmd: 'location', path: '/index.html' });
+    assert.equal(created.shown.length, 1);
+
     for (const d of context.subscriptions) {
         d.dispose?.();
     }

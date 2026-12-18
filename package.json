@@ -307,6 +307,11 @@
           "default": true,
           "description": "Show the page of the source file when switching to it in the editor."
         },
+        "ncsMatterDocs.openSourceOnNavigate": {
+          "type": "boolean",
+          "default": true,
+          "description": "Open the source file of a page in the editor when you follow a link in the preview."
+        },
         "ncsMatterDocs.showChangedPage": {
           "type": "boolean",
           "default": true,
