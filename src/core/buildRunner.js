@@ -62,7 +62,9 @@ class BuildRunner extends EventEmitter {
                         this.emit('line', buffers[key]);
                     }
                 }
-                this.child = null;
+                if (this.child === child) {
+                    this.child = null;
+                }
                 resolve({ ...result, cancelled: this.cancelled });
             };
             child.on('error', (error) => finish({ code: null, error }));

@@ -523,3 +523,72 @@ test('preview page script sends links to other sites to the parent frame and kee
     const standalone = run({ embedded: false });
     assert.equal(standalone.click('https://example.com/').prevented, false);
 });
+
+test('projects: workspace, chosen and sibling folders, active project and Makefile build dir', () => {
+    const { findProjects, pickActive, readMakefileBuildDir } = require('../src/core/projects');
+    const parent = tmpDir();
+    const make = (name, makefile) => {
+        write(path.join(parent, name, 'docs', 'conf.py'));
+        if (makefile) {
+            write(path.join(parent, name, 'docs', 'Makefile'), makefile);
+        }
+    };
+    make('ncs-matter', 'SOURCEDIR     = .\nBUILDDIR      = _build_sphinx\n');
+    make('ncs-door-lock-app', 'SPHINXBUILD ?= sphinx-build\nBUILDDIR      = build\n');
+    make('ncs-zigbee');
+    write(path.join(parent, 'not-a-project', 'README.md'));
+    write(path.join(parent, '.hidden', 'docs', 'conf.py'));
+    const outside = tmpDir();
+    write(path.join(outside, 'docs', 'conf.py'));
+
+    const projects = findProjects({
+        workspaceRoots: [path.join(parent, 'ncs-matter')],
+        chosenRoots: [outside, path.join(outside, 'missing')],
+        docsSetting: 'docs',
+    });
+    assert.deepEqual(
+        projects.map((p) => [p.name === path.basename(outside) ? 'outside' : p.name, p.origin]),
+        [
+            ['ncs-matter', 'workspace'],
+            ['outside', 'chosen'],
+            ['ncs-door-lock-app', 'sibling'],
+            ['ncs-zigbee', 'sibling'],
+        ],
+    );
+    assert.equal(projects[0].docsDir, path.join(parent, 'ncs-matter', 'docs'));
+
+    assert.equal(pickActive(projects, path.join(parent, 'ncs-zigbee')).name, 'ncs-zigbee');
+    assert.equal(pickActive(projects, '/gone').name, 'ncs-matter');
+    assert.equal(pickActive(projects.filter((p) => p.origin === 'chosen'), undefined).origin, 'chosen');
+    assert.equal(pickActive(projects.filter((p) => p.origin === 'sibling'), undefined), null);
+
+    assert.equal(readMakefileBuildDir(path.join(parent, 'ncs-matter', 'docs')), '_build_sphinx');
+    assert.equal(readMakefileBuildDir(path.join(parent, 'ncs-door-lock-app', 'docs')), 'build');
+    assert.equal(readMakefileBuildDir(path.join(parent, 'ncs-zigbee', 'docs')), null);
+});
+
+test('controller: reset drops pending changes and ignores the result of a running build', async () => {
+    const { docs, runner, controller } = makeController();
+    runner.autoFinish = false;
+    controller.recordChange(path.join(docs, 'index.rst'), 'changed');
+    const finishedEvents = [];
+    controller.on('finished', (r) => finishedEvents.push(r));
+    controller.build('incremental');
+    await sleep(20);
+    assert.equal(controller.state, 'building');
+
+    controller.reset();
+    assert.equal(controller.state, 'idle');
+    assert.equal(controller.pending.size, 0);
+    assert.equal(controller.lastResult, null);
+
+    runner.pendingResolvers.splice(0).forEach((r) => r());
+    await sleep(20);
+    assert.equal(finishedEvents.length, 0, 'the old build must not report into the new project');
+    assert.equal(controller.lastResult, null);
+    assert.equal(controller.state, 'idle');
+
+    runner.autoFinish = true;
+    await controller.build('incremental');
+    assert.equal(controller.lastResult.ok, true);
+});

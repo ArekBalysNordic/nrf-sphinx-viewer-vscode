@@ -47,6 +47,7 @@ class BuildController extends EventEmitter {
         this.queuedMode = null;
         this.queuedManual = false;
         this.restartForQueued = false;
+        this.generation = 0;
         deps.runner.on('line', (line) => this._onLine(line));
     }
 
@@ -99,6 +100,24 @@ class BuildController extends EventEmitter {
         this.timer = null;
     }
 
+    /**
+     * Forgets everything about the current project: stops the running build,
+     * clears pending changes and results. A build that was running finishes
+     * silently without touching the new state.
+     */
+    reset() {
+        this.generation++;
+        this.cancel();
+        this.pending.clear();
+        this.lastResult = null;
+        this.lastChangedSource = null;
+        this.currentMode = null;
+        this.progress = null;
+        this.state = 'idle';
+        this.emit('pending');
+        this.emit('state', 'idle', null);
+    }
+
     /** Stops the running build and drops queued builds. */
     cancel() {
         this.queuedMode = null;
@@ -129,6 +148,7 @@ class BuildController extends EventEmitter {
         // An incremental build cannot pick up changes to extensions or data files.
         const effective = mode === 'incremental' && this.fullNeeded ? 'full' : mode;
         const startSeq = this.seq;
+        const generation = this.generation;
         const snapshot = [...this.pending.values()];
         this.currentMode = effective;
         this.progress = null;
@@ -136,6 +156,9 @@ class BuildController extends EventEmitter {
         this._touchUntracked(snapshot);
 
         const result = await this._execute(effective);
+        if (generation !== this.generation) {
+            return;
+        }
         this.currentMode = null;
         this.progress = null;
 
