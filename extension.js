@@ -339,12 +339,28 @@ class DocsExtension {
                 return this.setAutoRebuild(Boolean(msg.value));
             case 'location':
                 return this.onPreviewLocation(msg.path);
+            case 'openLink':
+                return this.openExternalLink(msg.href);
             case 'openSource':
                 return this.openCurrentSource();
             case 'openExternal':
                 return this.openInBrowser();
             default:
         }
+    }
+
+    /** Opens a link that cannot be shown in the preview. Only web and mail links are allowed. */
+    openExternalLink(href) {
+        let url;
+        try {
+            url = new URL(String(href));
+        } catch {
+            return undefined;
+        }
+        if (!['http:', 'https:', 'mailto:'].includes(url.protocol)) {
+            return undefined;
+        }
+        return vscode.env.openExternal(vscode.Uri.parse(url.href));
     }
 
     openInBrowser() {

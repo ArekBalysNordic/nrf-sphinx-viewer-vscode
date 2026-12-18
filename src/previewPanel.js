@@ -129,7 +129,7 @@ class PreviewPanel {
   window.addEventListener('message', (e) => {
     const d = e.data || {};
     if (d.source === 'ncs-matter-docs') {
-      vscode.postMessage({ cmd: 'location', path: d.href });
+      vscode.postMessage(d.type === 'external' ? { cmd: 'openLink', href: d.href } : { cmd: 'location', path: d.href });
     } else if (d.type === 'navigate') {
       $('frame').src = d.url;
     } else if (d.type === 'state') {

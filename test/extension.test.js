@@ -32,7 +32,7 @@ test.after(() => {
 function makeVscode(workspaceRoot) {
     const registered = new Map();
     const settings = new Map();
-    const created = { statusBar: [], watchers: [], panels: [], shown: [], contexts: new Map(), treeProviders: new Map() };
+    const created = { statusBar: [], watchers: [], panels: [], shown: [], external: [], contexts: new Map(), treeProviders: new Map() };
     const noop = () => {};
     const disposable = { dispose: noop };
     const event = () => disposable;
@@ -80,7 +80,7 @@ function makeVscode(workspaceRoot) {
         },
         env: {
             asExternalUri: async (u) => u,
-            openExternal: async () => true,
+            openExternal: async (uri) => { created.external.push(uri.toString()); return true; },
         },
         SemanticTokensLegend: class { constructor(types, modifiers) { Object.assign(this, { types, modifiers }); } },
         SemanticTokensBuilder: class {
@@ -299,6 +299,35 @@ test('following a link in the preview opens the source of that page, extension n
     context.subscriptions.find((d) => d.reconfigure)?.reconfigure();
     panel.receive({ cmd: 'location', path: '/index.html' });
     assert.equal(created.shown.length, 1);
+
+    for (const d of context.subscriptions) {
+        d.dispose?.();
+    }
+});
+
+test('links that the preview cannot show are opened in the system browser, only for safe schemes', async () => {
+    const root = tmpDir();
+    fs.mkdirSync(path.join(root, 'docs'));
+    fs.writeFileSync(path.join(root, 'docs', 'conf.py'), '');
+    const { vscode, registered, created, settings } = makeVscode(root);
+    settings.set('sphinxBuildPath', '/bin/true');
+    const extension = load(vscode);
+    const context = { subscriptions: [], extensionPath: __dirname };
+    extension.activate(context);
+    await registered.get('ncsMatterDocs.openPreview')();
+    const panel = created.panels[0];
+
+    const kconfig = 'https://docs.nordicsemi.com/bundle/ncs-3.4.2/page/kconfig/index.html#!CONFIG_CHIP_CRYPTO_PSA_DAC_PRIV_KEY_FALLBACK';
+    await panel.receive({ cmd: 'openLink', href: kconfig });
+    await panel.receive({ cmd: 'openLink', href: 'mailto:someone@example.com' });
+    await panel.receive({ cmd: 'openLink', href: 'file:///etc/passwd' });
+    await panel.receive({ cmd: 'openLink', href: 'command:workbench.action.reloadWindow' });
+    await panel.receive({ cmd: 'openLink', href: 'not a url' });
+    assert.equal(created.external.length, 2);
+    assert.match(created.external[0], /^https:\/\/docs\.nordicsemi\.com\/bundle\/ncs-3\.4\.2\/page\/kconfig\/index\.html#/);
+    assert.match(created.external[0], /CONFIG_CHIP_CRYPTO_PSA_DAC_PRIV_KEY_FALLBACK/);
+    assert.match(created.external[1], /^mailto:/);
+    assert.equal(created.shown.length, 0, 'external links never open a source file');
 
     for (const d of context.subscriptions) {
         d.dispose?.();
