@@ -1,7 +1,15 @@
 {
   "name": "ncs-matter-docs",
-  "displayName": "NCS Matter Docs",
-  "description": "Build and live-preview the Sphinx documentation of the Matter add-on for nRF Connect SDK, with incremental rebuilds on file changes.",
+  "displayName": "nRF Connect Add-on Docs Viewer",
+  "description": "Build and live-preview the Sphinx documentation of nRF Connect SDK add-ons (Matter, Zigbee, KNX IoT, ...), with incremental rebuilds on file changes.",
+  "keywords": [
+    "nRF Connect SDK",
+    "NCS",
+    "Sphinx",
+    "reStructuredText",
+    "documentation",
+    "preview"
+  ],
   "version": "0.1.0",
   "publisher": "ncs-matter",
   "private": true,
@@ -27,7 +35,7 @@
       "activitybar": [
         {
           "id": "ncsMatterDocs",
-          "title": "NCS Matter Docs",
+          "title": "nRF Connect Add-on Docs Viewer",
           "icon": "media/book.svg"
         }
       ]
@@ -44,7 +52,7 @@
     "viewsWelcome": [
       {
         "view": "ncsMatterDocs.view",
-        "contents": "No Sphinx project found. Open the ncs-matter repository folder (it contains docs/conf.py) or set ncsMatterDocs.docsDir.\n[Open Settings](command:ncsMatterDocs.openSettings)",
+        "contents": "No Sphinx project found. Open an add-on repository folder (it contains docs/conf.py), or set ncsMatterDocs.docsDir.\n[Select Project](command:ncsMatterDocs.selectProject)\n[Open Settings](command:ncsMatterDocs.openSettings)",
         "when": "!ncsMatterDocs.hasProject"
       }
     ],
@@ -52,81 +60,81 @@
       {
         "command": "ncsMatterDocs.selectProject",
         "title": "Select Project (Add-on)",
-        "category": "NCS Matter Docs",
+        "category": "nRF Add-on Docs",
         "icon": "$(root-folder)"
       },
       {
         "command": "ncsMatterDocs.openPreview",
         "title": "Open Preview",
-        "category": "NCS Matter Docs",
+        "category": "nRF Add-on Docs",
         "icon": "$(preview)"
       },
       {
         "command": "ncsMatterDocs.rebuildChanges",
         "title": "Rebuild Changes",
-        "category": "NCS Matter Docs",
+        "category": "nRF Add-on Docs",
         "icon": "$(sync)"
       },
       {
         "command": "ncsMatterDocs.rebuildAll",
         "title": "Full Rebuild",
-        "category": "NCS Matter Docs",
+        "category": "nRF Add-on Docs",
         "icon": "$(refresh)"
       },
       {
         "command": "ncsMatterDocs.toggleAutoRebuild",
         "title": "Toggle Auto-Rebuild",
-        "category": "NCS Matter Docs"
+        "category": "nRF Add-on Docs"
       },
       {
         "command": "ncsMatterDocs.enableAutoRebuild",
         "title": "Auto-Rebuild: Turn On",
-        "category": "NCS Matter Docs",
+        "category": "nRF Add-on Docs",
         "icon": "$(eye-closed)"
       },
       {
         "command": "ncsMatterDocs.disableAutoRebuild",
         "title": "Auto-Rebuild: Turn Off",
-        "category": "NCS Matter Docs",
+        "category": "nRF Add-on Docs",
         "icon": "$(eye)"
       },
       {
         "command": "ncsMatterDocs.cancelBuild",
         "title": "Cancel Build",
-        "category": "NCS Matter Docs",
+        "category": "nRF Add-on Docs",
         "icon": "$(debug-stop)"
       },
       {
         "command": "ncsMatterDocs.openInBrowser",
         "title": "Open Preview in Browser",
-        "category": "NCS Matter Docs",
+        "category": "nRF Add-on Docs",
         "icon": "$(link-external)"
       },
       {
         "command": "ncsMatterDocs.openCurrentSource",
         "title": "Open Source of Previewed Page",
-        "category": "NCS Matter Docs"
+        "category": "nRF Add-on Docs"
       },
       {
         "command": "ncsMatterDocs.showOutput",
         "title": "Show Build Output",
-        "category": "NCS Matter Docs",
+        "category": "nRF Add-on Docs",
         "icon": "$(output)"
       },
       {
         "command": "ncsMatterDocs.showMenu",
         "title": "Show Menu",
-        "category": "NCS Matter Docs"
+        "category": "nRF Add-on Docs"
       },
       {
         "command": "ncsMatterDocs.setupEnvironment",
         "title": "Set Up Python Environment",
-        "category": "NCS Matter Docs"
+        "category": "nRF Add-on Docs"
       },
       {
         "command": "ncsMatterDocs.openSettings",
         "title": "Open Settings",
-        "category": "NCS Matter Docs",
+        "category": "nRF Add-on Docs",
         "icon": "$(gear)"
       }
     ],
@@ -212,7 +220,7 @@
       ]
     },
     "configuration": {
-      "title": "NCS Matter Docs",
+      "title": "nRF Connect Add-on Docs Viewer",
       "properties": {
         "ncsMatterDocs.autoRebuild": {
           "type": "boolean",

@@ -19,7 +19,7 @@ class PreviewPanel {
         this.frameBase = '';
         this.currentPath = '/index.html';
         this.lastState = null;
-        this.title = 'NCS Matter Docs';
+        this.title = 'nRF Connect Add-on Docs Viewer';
     }
 
     setTitle(title) {

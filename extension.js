@@ -21,7 +21,7 @@ class DocsExtension {
     /** @param {vscode.ExtensionContext} context */
     constructor(context) {
         this.context = context;
-        this.output = vscode.window.createOutputChannel('NCS Matter Docs');
+        this.output = vscode.window.createOutputChannel('nRF Connect Add-on Docs Viewer');
         this.diagnostics = vscode.languages.createDiagnosticCollection('ncs-matter-docs');
         this.project = null;
         this.settings = null;
@@ -518,7 +518,7 @@ class DocsExtension {
             { label: '$(tools) Set up Python environment', run: 'setupEnvironment' },
             { label: '$(gear) Settings', run: 'openSettings' },
         ];
-        const picked = await vscode.window.showQuickPick(entries, { placeHolder: 'NCS Matter Docs' });
+        const picked = await vscode.window.showQuickPick(entries, { placeHolder: 'nRF Connect Add-on Docs Viewer' });
         if (picked) {
             vscode.commands.executeCommand(`ncsMatterDocs.${picked.run}`);
         }
@@ -551,7 +551,7 @@ class DocsExtension {
             { type: 'shell' },
             vscode.TaskScope.Workspace,
             'Set up documentation environment',
-            'NCS Matter Docs',
+            'nRF Connect Add-on Docs Viewer',
             new vscode.ShellExecution(
                 `${python} -m venv .venv && ${venvPython} -m pip install -r ${requirements}`,
                 { cwd: this.settings.docsDir },

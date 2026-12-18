@@ -1,11 +1,11 @@
-# nrf-sphinx-viewer-vscode
+# nRF Connect Add-on Docs Viewer
 
-VS Code extension (**NCS Matter Docs**) that builds a Sphinx documentation
-project, shows it in a live preview tab and rebuilds it when source files
-change. It is made for the Sphinx docs of the
-[Matter add-on for nRF Connect SDK](https://github.com/nrfconnect/ncs-matter)
-(`docs/conf.py`) but works with any Sphinx project that has the same layout.
-It also provides syntax highlighting for `.rst` files.
+VS Code extension (**nRF Connect Add-on Docs Viewer**, repository `nrf-sphinx-viewer-vscode`) that
+builds the Sphinx documentation of nRF Connect SDK add-ons such as
+[ncs-matter](https://github.com/nrfconnect/ncs-matter) and ncs-zigbee, shows it
+in a live preview tab and rebuilds it when source files change. It works with
+any Sphinx project that has a `docs/conf.py`. It also provides syntax
+highlighting for `.rst` files.
 
 Works in VS Code 1.85 or newer and in editors built on it, such as Cursor.
 
@@ -45,8 +45,8 @@ Reload the window afterwards.
 ### Python environment
 
 The extension runs Sphinx, so the documentation requirements
-(`docs/requirements-doc.txt` of your project) must be installed. Run **NCS Matter
-Docs: Set Up Python Environment** to create `docs/.venv`, or point the extension
+(`docs/requirements-doc.txt` of your project) must be installed. Run **nRF Add-on Docs:
+Set Up Python Environment** to create `docs/.venv`, or point the extension
 to your own environment (see [Python environment](#python-environment-lookup)).
 
 ## Build the extension
@@ -82,7 +82,7 @@ window open a folder that contains `docs/conf.py`.
 
 ## Switching between add-ons
 
-One window can show the documentation of any add-on. Run **NCS Matter Docs:
+One window can show the documentation of any add-on. Run **nRF Add-on Docs:
 Select Project (Add-on)**, or use the root-folder icon in the sidebar view, the
 **Project** button of the preview toolbar, or the status bar menu. The list
 contains:
@@ -104,13 +104,13 @@ once for every add-on that has no environment yet.
 
 | Action | Where |
 | --- | --- |
-| Open the preview | Editor title button on `.rst` files, activity bar view, status bar menu, or command `NCS Matter Docs: Open Preview` |
+| Open the preview | Editor title button on `.rst` files, activity bar view, status bar menu, or command `nRF Add-on Docs: Open Preview` |
 | **Rebuild Changes** (incremental) | Preview toolbar, activity bar view, status bar (`Rebuild (N)`, shown when auto-rebuild is off), command palette |
 | **Full Rebuild** (clean, re-read everything) | Preview toolbar, activity bar view, status bar `$(refresh)`, command palette |
 | Auto-rebuild on/off | Checkbox in the preview toolbar, eye icon in the activity bar view, setting `ncsMatterDocs.autoRebuild` |
 
 The activity bar view (book icon) lists the files changed since the last
-successful build. Build output goes to the `NCS Matter Docs` output channel.
+successful build. Build output goes to the `nRF Connect Add-on Docs Viewer` output channel.
 
 ### How rebuilding works
 

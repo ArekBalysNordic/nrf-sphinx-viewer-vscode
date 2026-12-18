@@ -19,7 +19,7 @@ class StatusBar {
         this.full = vscode.window.createStatusBarItem(L, 38);
         this.full.command = 'ncsMatterDocs.rebuildAll';
         this.full.text = '$(refresh)';
-        this.full.tooltip = 'NCS Matter Docs: full rebuild (clean, re-read all sources)';
+        this.full.tooltip = 'nRF Add-on Docs: full rebuild (clean, re-read all sources)';
         this.items = [this.state, this.rebuild, this.full];
     }
 
@@ -63,12 +63,12 @@ class StatusBar {
         const showRebuild = n > 0 && c.state !== 'building' && !auto;
         if (showRebuild) {
             this.rebuild.text = `$(sync) Rebuild (${n})`;
-            this.rebuild.tooltip = 'NCS Matter Docs: rebuild the changed files';
+            this.rebuild.tooltip = 'nRF Add-on Docs: rebuild the changed files';
             this.rebuild.backgroundColor = warn;
             this.rebuild.show();
         } else if (c.state === 'failed') {
             this.rebuild.text = '$(sync) Retry';
-            this.rebuild.tooltip = 'NCS Matter Docs: retry the build';
+            this.rebuild.tooltip = 'nRF Add-on Docs: retry the build';
             this.rebuild.show();
         } else {
             this.rebuild.hide();
